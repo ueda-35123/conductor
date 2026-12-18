@@ -15,11 +15,11 @@ export interface MotionSettings {
 }
 
 /** 図形の平面を置く位置（打点の中心） */
-export const PLANE_ORIGIN: Vec3 = [0.1, 1.08, -0.5];
+export const PLANE_ORIGIN: Vec3 = [0.1, 1.08, -0.62];
 
 export function planeTo3D([x, y]: Vec2): Vec3 {
   // 高い位置ほど体に近く、打点は少し前に出る
-  return [PLANE_ORIGIN[0] + x, PLANE_ORIGIN[1] + y, PLANE_ORIGIN[2] + 0.18 * y - 0.03];
+  return [PLANE_ORIGIN[0] + x, PLANE_ORIGIN[1] + y, PLANE_ORIGIN[2] + 0.15 * y];
 }
 
 /** 中心化 Catmull-Rom（p1→p2 の区間）を n 分割した点を返す（p1 を含み p2 を含まない） */
