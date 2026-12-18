@@ -7,6 +7,8 @@ export interface GraphData {
   value: ArrayLike<number>;
   /** 横軸の長さ（秒） */
   duration: number;
+  /** 横軸の左端の時刻（秒）。省略時は 0 */
+  start?: number;
   /** 打点の時刻（秒） */
   marks: number[];
 }
@@ -18,7 +20,7 @@ export class AccelGraph {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly tooltip: HTMLElement;
   private data: GraphData | null = null;
-  private cursor = 0;
+  private cursor: number | null = 0;
   private hoverTime: number | null = null;
   private color = '#ffffff';
   private yMax = 1;
@@ -38,7 +40,7 @@ export class AccelGraph {
       const r = this.canvas.getBoundingClientRect();
       const plotW = r.width - PAD.left - PAD.right;
       const f = (e.clientX - r.left - PAD.left) / plotW;
-      this.hoverTime = f >= 0 && f <= 1 ? f * this.data.duration : null;
+      this.hoverTime = f >= 0 && f <= 1 ? (this.data.start ?? 0) + f * this.data.duration : null;
       this.draw();
     };
     this.canvas.addEventListener('pointermove', onMove);
@@ -59,7 +61,8 @@ export class AccelGraph {
     this.draw();
   }
 
-  setCursor(t: number) {
+  /** 再生位置。null で非表示 */
+  setCursor(t: number | null) {
     this.cursor = t;
     this.draw();
   }
@@ -86,7 +89,8 @@ export class AccelGraph {
 
     const plotW = w - PAD.left - PAD.right;
     const plotH = h - PAD.top - PAD.bottom;
-    const x = (t: number) => PAD.left + (t / data.duration) * plotW;
+    const start = data.start ?? 0;
+    const x = (t: number) => PAD.left + ((t - start) / data.duration) * plotW;
     const y = (v: number) => PAD.top + plotH * (1 - Math.min(v / this.yMax, 1));
     const textSecondary = '#9c9c9c';
 
@@ -112,6 +116,7 @@ export class AccelGraph {
     ctx.strokeStyle = 'rgba(255,255,255,0.22)';
     ctx.setLineDash([3, 3]);
     data.marks.forEach((t, i) => {
+      if (t < start || t > start + data.duration) return;
       const px = Math.round(x(t)) + 0.5;
       ctx.beginPath();
       ctx.moveTo(px, PAD.top);
@@ -135,21 +140,23 @@ export class AccelGraph {
     ctx.stroke();
 
     // 再生位置
-    const cx = x(this.cursor);
-    ctx.strokeStyle = '#efefef';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(cx, PAD.top);
-    ctx.lineTo(cx, PAD.top + plotH);
-    ctx.stroke();
-    const cv = valueAt(data, this.cursor);
-    ctx.fillStyle = this.color;
-    ctx.strokeStyle = '#191919';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(cx, y(cv), 4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    if (this.cursor !== null) {
+      const cx = x(this.cursor);
+      ctx.strokeStyle = '#efefef';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(cx, PAD.top);
+      ctx.lineTo(cx, PAD.top + plotH);
+      ctx.stroke();
+      const cv = valueAt(data, this.cursor);
+      ctx.fillStyle = this.color;
+      ctx.strokeStyle = '#191919';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, y(cv), 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
 
     // なぞった位置の値
     if (this.hoverTime !== null) {
@@ -171,12 +178,18 @@ export class AccelGraph {
   }
 }
 
+/** 時刻 t に最も近いサンプルの値（サンプル間隔が一定でなくてもよい） */
 function valueAt(data: GraphData, t: number): number {
   const n = data.time.length;
   if (n === 0) return 0;
-  const rate = n / data.duration;
-  const i = Math.min(Math.max(Math.round(t * rate), 0), n - 1);
-  return data.value[i];
+  let lo = 0;
+  let hi = n - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (data.time[mid] <= t) lo = mid;
+    else hi = mid;
+  }
+  return Math.abs(data.time[hi] - t) < Math.abs(data.time[lo] - t) ? data.value[hi] : data.value[lo];
 }
 
 function niceCeil(v: number): number {

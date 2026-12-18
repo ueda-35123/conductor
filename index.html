@@ -7,29 +7,51 @@
     <title>指揮運動ビジュアライザー</title>
   </head>
   <body>
-    <main class="app">
-      <section class="stage" id="stage" aria-label="3D 表示">
-        <div class="view-cell" id="view-conductor">
-          <span class="view-label">指揮者目線</span>
-        </div>
-        <div class="view-cell" id="view-front">
-          <span class="view-label">正面（奏者目線）</span>
-        </div>
-        <span class="beat-indicator" id="beat-indicator" aria-live="off"></span>
-      </section>
+    <div class="shell">
+      <nav class="mode-tabs" role="tablist" aria-label="モード">
+        <button type="button" role="tab" id="tab-demo" aria-controls="demo-mode" aria-selected="true">お手本</button>
+        <button type="button" role="tab" id="tab-measure" aria-controls="measure-mode" aria-selected="false">計測</button>
+      </nav>
 
-      <section class="panel">
-        <div class="motion-info">
-          <h1 id="motion-title"></h1>
-          <p id="motion-desc"></p>
+      <main class="app" id="demo-mode" role="tabpanel" aria-labelledby="tab-demo">
+        <section class="stage" id="stage" aria-label="3D 表示">
+          <div class="view-cell" id="view-conductor">
+            <span class="view-label">指揮者目線</span>
+          </div>
+          <div class="view-cell" id="view-front">
+            <span class="view-label">正面（奏者目線）</span>
+          </div>
+          <span class="beat-indicator" id="beat-indicator" aria-live="off"></span>
+        </section>
+
+        <section class="panel">
+          <div class="motion-info">
+            <h1 id="motion-title"></h1>
+            <p id="motion-desc"></p>
+          </div>
+          <div class="graph">
+            <div class="graph-title">加速度の大きさ（m/s²）</div>
+            <div class="graph-body" id="graph"></div>
+          </div>
+          <div class="controls" id="controls"></div>
+        </section>
+      </main>
+
+      <main class="measure" id="measure-mode" role="tabpanel" aria-labelledby="tab-measure" hidden>
+        <p class="measure-status" aria-live="polite"></p>
+        <div class="measure-setting">
+          <span class="measure-setting-label">記録時間</span>
+          <div class="measure-duration"></div>
         </div>
+        <button type="button" class="measure-main-button"></button>
         <div class="graph">
           <div class="graph-title">加速度の大きさ（m/s²）</div>
-          <div class="graph-body" id="graph"></div>
+          <div class="graph-body measure-graph"></div>
+          <p class="measure-stats"></p>
         </div>
-        <div class="controls" id="controls"></div>
-      </section>
-    </main>
+        <button type="button" class="measure-export" hidden>データを書き出す（JSON・開発用）</button>
+      </main>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
