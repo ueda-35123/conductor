@@ -1,5 +1,5 @@
 /**
- * 加速度の大きさの時系列グラフ（1系列）。打点に縦線と拍番号、再生位置にカーソルを描く。
+ * 時系列グラフ（1系列。加速度の大きさや速さ）。打点に縦線と拍番号、再生位置にカーソルを描く。
  * 指でなぞると、その時刻の値を表示する。
  */
 export interface GraphData {
@@ -24,8 +24,11 @@ export class AccelGraph {
   private hoverTime: number | null = null;
   private color = '#ffffff';
   private yMax = 1;
+  /** 値の単位（なぞったときの表示に使う） */
+  private readonly unit: string;
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, unit = 'm/s²') {
+    this.unit = unit;
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'graph-canvas';
     this.canvas.setAttribute('role', 'img');
@@ -107,7 +110,7 @@ export class AccelGraph {
       ctx.moveTo(PAD.left, Math.round(y(v)) + 0.5);
       ctx.lineTo(w - PAD.right, Math.round(y(v)) + 0.5);
       ctx.stroke();
-      ctx.fillText(String(Math.round(v)), PAD.left - 5, y(v));
+      ctx.fillText(formatTick(v), PAD.left - 5, y(v));
     }
 
     // 打点の縦線と拍番号
@@ -126,7 +129,7 @@ export class AccelGraph {
     });
     ctx.setLineDash([]);
 
-    // 加速度の線
+    // 値の線
     ctx.strokeStyle = this.color;
     ctx.lineWidth = 2;
     ctx.lineJoin = 'round';
@@ -169,7 +172,7 @@ export class AccelGraph {
       ctx.lineTo(hx, PAD.top + plotH);
       ctx.stroke();
       this.tooltip.hidden = false;
-      this.tooltip.textContent = `${this.hoverTime.toFixed(2)} 秒 ・ ${hv.toFixed(1)} m/s²`;
+      this.tooltip.textContent = `${this.hoverTime.toFixed(2)} 秒 ・ ${hv.toFixed(hv < 10 ? 2 : 1)} ${this.unit}`;
       const tw = this.tooltip.offsetWidth;
       this.tooltip.style.left = `${Math.min(Math.max(hx - tw / 2, 0), w - tw)}px`;
     } else {
@@ -197,4 +200,9 @@ function niceCeil(v: number): number {
   const mag = 10 ** Math.floor(Math.log10(v));
   for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * mag >= v) return m * mag;
   return 10 * mag;
+}
+
+/** 目盛りの数字（小数第2位まで、末尾の 0 は省く） */
+function formatTick(v: number): string {
+  return String(Number(v.toFixed(2)));
 }

@@ -44,7 +44,7 @@ export function initDemoMode() {
 
   const $ = (id: string) => document.getElementById(id)!;
   const stage = new StageView($('stage'), $('view-conductor'), $('view-front'));
-  const graph = new AccelGraph($('graph'));
+  const graph = new AccelGraph($('graph'), 'm/s');
   const beatIndicator = $('beat-indicator');
 
   const settings = (): MotionSettings => ({
@@ -69,16 +69,16 @@ export function initDemoMode() {
     const exact = Math.abs(MOTION_POSITIONS[name] - state.hardness) < 1e-6;
     const label = exact ? MOTION_LABELS[name] : `${MOTION_LABELS[name]}に近い運動`;
     graph.setData(
-      { time: samples.time, value: samples.accel, duration: motion.measureDuration, marks: samples.ictusTimes },
+      { time: samples.time, value: samples.speed, duration: motion.measureDuration, marks: samples.ictusTimes },
       color,
-      `${label}・${state.beats}拍子の加速度の大きさ`,
+      `${label}・${state.beats}拍子の指揮棒の先の速さ`,
     );
-    // 硬さを変えても見比べられるよう、縦軸は叩きの最大値にそろえる
+    // 硬さを変えても見比べられるよう、縦軸は叩きの最高速度にそろえる
     const key = `${state.beats}/${state.tempo}/${state.vertical2}`;
     let yMax = yMaxCache.get(key);
     if (yMax === undefined) {
       const hardest = new ConductingMotion({ ...settings(), hardness: 1 }).sample();
-      yMax = Math.max(...hardest.accel);
+      yMax = Math.max(...hardest.speed);
       yMaxCache.set(key, yMax);
     }
     graph.setYMax(yMax);
