@@ -19,15 +19,19 @@ const TRAIL_RADIUS_MAX = 0.011;
 interface ViewDef {
   cell: HTMLElement;
   camera: THREE.PerspectiveCamera;
-  /** 縦横比 1 のときの縦の視野角 */
-  baseFov: number;
+  /** 必ず映したい範囲の、縦・横の角度（度） */
+  fitV: number;
+  fitH: number;
 }
 
-/** 領域が縦長でも横方向に映る範囲が狭くならないよう、縦の視野角を広げる */
-function fovForAspect(baseFov: number, aspect: number): number {
-  if (aspect >= 1) return baseFov;
-  const half = THREE.MathUtils.degToRad(baseFov / 2);
-  return THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(half) / aspect));
+/**
+ * 縦・横とも必要な範囲が映るように、縦の視野角を決める。
+ * 横に広い領域では縦で、縦に長い領域では横で決まる。
+ */
+function fovToFit(fitV: number, fitH: number, aspect: number): number {
+  const halfH = THREE.MathUtils.degToRad(fitH / 2);
+  const vFromH = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(halfH) / aspect));
+  return Math.max(fitV, vFromH);
 }
 
 function makeNumberSprite(text: string): THREE.Sprite {
@@ -102,10 +106,12 @@ export class StageView {
     this.outline = new Line2(new LineGeometry(), this.outlineMaterial);
     this.scene.add(this.trail.mesh, this.outline, this.markers);
 
-    // 指揮者目線: 自分の目の位置から打点のあたりを見下ろす（頭は映さない）
-    const conductorCam = new THREE.PerspectiveCamera(58, 1, 0.05, 20);
+    // 指揮者目線: 自分の目の位置から打点のあたりを見下ろす（頭は映さない）。
+    // 目から見て、図形の最も高い頭上の頂点は約5°下、打点と番号は約56°下にあるので、
+    // その中間（約30°下）を向き、上下に余白を足して約66°を必ず映す。
+    const conductorCam = new THREE.PerspectiveCamera(66, 1, 0.05, 20);
     conductorCam.position.set(0.03, 1.63, -0.1);
-    conductorCam.lookAt(0.1, 1.22, -0.62);
+    conductorCam.lookAt(0.09, 1.33, -0.62);
 
     // 正面: 奏者の席から指揮者を見る
     const frontCam = new THREE.PerspectiveCamera(24, 1, 0.1, 20);
@@ -114,8 +120,9 @@ export class StageView {
     frontCam.layers.enable(HEAD_LAYER);
 
     this.views = [
-      { cell: conductorCell, camera: conductorCam, baseFov: conductorCam.fov },
-      { cell: frontCell, camera: frontCam, baseFov: frontCam.fov },
+      // 横は図形の左右の端（約 ±35°）に余白を足す
+      { cell: conductorCell, camera: conductorCam, fitV: 66, fitH: 80 },
+      { cell: frontCell, camera: frontCam, fitV: 24, fitH: 24 },
     ];
 
     // 3D の線とスプライトは両方のカメラに映す
@@ -195,14 +202,14 @@ export class StageView {
       this.renderer.setSize(width, height, false);
     }
     const box = this.container.getBoundingClientRect();
-    for (const { cell, camera, baseFov } of this.views) {
+    for (const { cell, camera, fitV, fitH } of this.views) {
       const r = cell.getBoundingClientRect();
       const x = r.left - box.left;
       const y = box.bottom - r.bottom; // WebGL は下端が原点
       this.renderer.setViewport(x, y, r.width, r.height);
       this.renderer.setScissor(x, y, r.width, r.height);
       camera.aspect = r.width / Math.max(r.height, 1);
-      camera.fov = fovForAspect(baseFov, camera.aspect);
+      camera.fov = fovToFit(fitV, fitH, camera.aspect);
       camera.updateProjectionMatrix();
       this.outlineMaterial.resolution.set(r.width, r.height);
       this.renderer.render(this.scene, camera);
