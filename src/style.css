@@ -6,10 +6,8 @@
   --border: #333333;
   --text-primary: #efefef;
   --text-secondary: #9c9c9c;
-  /* 運動の色（データ可視化の既定パレット・暗い背景用。3色の組で色覚多様性を検証済み） */
-  --motion-tataki: #e76624;
-  --motion-heikin: #338ced;
-  --motion-shakui: #00a888;
+  /* お手本の軌跡と波形の色（硬さは連続的に変わるので、色は1色にして太さと形で見せる） */
+  --motion-color: #e76624;
   /* 計測した波形（1系列なので運動の色とは別の中立色） */
   --measure-color: #c9c9c9;
 }
@@ -254,6 +252,61 @@ body {
   width: 100%;
   accent-color: var(--text-primary);
   margin: 4px 0;
+}
+
+.hardness {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.hardness input {
+  width: 100%;
+  accent-color: var(--motion-color);
+  margin: 4px 0 0;
+}
+
+/* 目盛りの名前。スライダーのつまみの中心（両端は半分ずつ内側）にそろえる */
+.hardness-ticks {
+  position: relative;
+  height: 30px;
+  margin: 0 8px;
+}
+
+.hardness-ticks button {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.25;
+  text-align: center;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.hardness-ticks button:first-child {
+  transform: none;
+  margin-left: -8px;
+}
+
+.hardness-ticks button:last-child {
+  transform: translateX(-100%);
+  margin-left: 8px;
+}
+
+.hardness-ticks button[aria-current='true'] {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.direction[hidden] {
+  display: none;
 }
 
 .play-button {

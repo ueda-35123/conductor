@@ -1,32 +1,40 @@
 import type { TimeSignature } from '../model/beatPatterns';
-import { MOTION_DESCRIPTIONS, MOTION_LABELS, type MotionType } from '../model/motionProfiles';
-import { ConductingMotion } from '../model/trajectory';
+import {
+  MOTION_DESCRIPTIONS,
+  MOTION_LABELS,
+  MOTION_POSITIONS,
+  nearestMotion,
+  type MotionName,
+} from '../model/hardness';
+import { ConductingMotion, type MotionSettings } from '../model/trajectory';
 import { StageView } from '../scene/views';
 import { AccelGraph } from '../ui/accelGraph';
 import { createSegmented, createSlider } from '../ui/controls';
 
-const MOTIONS: MotionType[] = ['tataki', 'heikin', 'shakui'];
+const MOTIONS: MotionName[] = ['heikin', 'softShakui', 'hardShakui', 'tataki'];
+/** スライダーの細かさ（目盛りの名前の位置 1/3, 2/3 にぴったり止まるよう 3 の倍数） */
+const HARDNESS_STEPS = 60;
 
 declare global {
   interface Window {
-    __conductor?: { seek: (t: number) => void; pause: () => void };
+    __conductor?: {
+      seek: (t: number) => void;
+      pause: () => void;
+      configure: (opts: { hardness?: number; beats?: TimeSignature; vertical2?: boolean }) => void;
+    };
   }
 }
 
 /** お手本モードを組み立てる */
 export function initDemoMode() {
-  const MOTION_COLORS: Record<MotionType, string> = (() => {
-    const css = getComputedStyle(document.documentElement);
-    return {
-      tataki: css.getPropertyValue('--motion-tataki').trim(),
-      heikin: css.getPropertyValue('--motion-heikin').trim(),
-      shakui: css.getPropertyValue('--motion-shakui').trim(),
-    };
-  })();
+  const color = getComputedStyle(document.documentElement).getPropertyValue('--motion-color').trim();
 
   const state = {
-    motion: 'tataki' as MotionType,
+    /** 0 = 平均運動 … 1 = 叩き */
+    hardness: 1,
     beats: 4 as TimeSignature,
+    /** 2拍子を上下の運動にする（叩きのときだけ選べる） */
+    vertical2: false,
     tempo: 60,
     playbackRate: 1,
     playing: true,
@@ -39,35 +47,52 @@ export function initDemoMode() {
   const graph = new AccelGraph($('graph'));
   const beatIndicator = $('beat-indicator');
 
-  let motion = new ConductingMotion(state);
+  const settings = (): MotionSettings => ({
+    beats: state.beats,
+    hardness: state.hardness,
+    tempo: state.tempo,
+    vertical2: state.vertical2,
+  });
+  let motion = new ConductingMotion(settings());
+  /** 縦軸の最大値（拍子・テンポごとに、最も硬い叩きで決める） */
+  const yMaxCache = new Map<string, number>();
 
   function rebuild() {
-    // テンポや拍子を変えても、小節の中の同じ位置から続ける
+    // 硬さやテンポを変えても、小節の中の同じ位置から続ける
     const fraction = state.time / motion.measureDuration;
-    motion = new ConductingMotion(state);
+    motion = new ConductingMotion(settings());
     state.time = fraction * motion.measureDuration;
 
-    const color = MOTION_COLORS[state.motion];
     stage.setMotion(motion, color);
     const samples = motion.sample();
+    const name = nearestMotion(state.hardness);
+    const exact = Math.abs(MOTION_POSITIONS[name] - state.hardness) < 1e-6;
+    const label = exact ? MOTION_LABELS[name] : `${MOTION_LABELS[name]}に近い運動`;
     graph.setData(
       { time: samples.time, value: samples.accel, duration: motion.measureDuration, marks: samples.ictusTimes },
       color,
-      `${MOTION_LABELS[state.motion]}・${state.beats}拍子の加速度の大きさ`,
+      `${label}・${state.beats}拍子の加速度の大きさ`,
     );
-    // 3つの運動を同じ目盛りで見比べられるよう、縦軸は3運動の最大値にそろえる
-    const yMax = Math.max(
-      ...MOTIONS.map((m) => Math.max(...new ConductingMotion({ ...state, motion: m }).sample().accel)),
-    );
+    // 硬さを変えても見比べられるよう、縦軸は叩きの最大値にそろえる
+    const key = `${state.beats}/${state.tempo}/${state.vertical2}`;
+    let yMax = yMaxCache.get(key);
+    if (yMax === undefined) {
+      const hardest = new ConductingMotion({ ...settings(), hardness: 1 }).sample();
+      yMax = Math.max(...hardest.accel);
+      yMaxCache.set(key, yMax);
+    }
     graph.setYMax(yMax);
 
-    const title = $('motion-title');
-    title.replaceChildren();
-    const swatch = document.createElement('span');
-    swatch.className = 'swatch';
-    swatch.style.background = color;
-    title.append(swatch, `${MOTION_LABELS[state.motion]}（${state.beats}拍子）`);
-    $('motion-desc').textContent = MOTION_DESCRIPTIONS[state.motion];
+    const direction = state.beats === 2 ? (state.vertical2 ? '・上下' : '・横') : '';
+    $('motion-title').textContent = `${label}（${state.beats}拍子${direction}）`;
+    $('motion-desc').textContent = MOTION_DESCRIPTIONS[name];
+
+    ticks.forEach((b, i) => b.setAttribute('aria-current', String(MOTIONS[i] === name)));
+    hardnessInput.value = String(Math.round(state.hardness * HARDNESS_STEPS));
+    hardnessInput.setAttribute('aria-valuetext', label);
+    directionRow.hidden = !(state.beats === 2 && state.hardness === 1);
+    directionControl.set(state.vertical2);
+    beatsControl.set(state.beats);
   }
 
   // ---- 操作パネル ----
@@ -79,24 +104,64 @@ export function initDemoMode() {
     return r;
   };
 
-  createSegmented(
-    row(),
-    '運動',
-    MOTIONS.map((m) => ({ value: m, label: MOTION_LABELS[m], swatch: MOTION_COLORS[m] })),
-    state.motion,
-    (v) => {
-      state.motion = v;
-      rebuild();
-    },
-  );
+  // 硬さ：平均運動 → 柔らかいしゃくい → 硬いしゃくい → 叩き を無段階に変える
+  const hardnessWrap = document.createElement('div');
+  hardnessWrap.className = 'hardness';
+  const hardnessHead = document.createElement('span');
+  hardnessHead.className = 'slider-head';
+  hardnessHead.textContent = '運動の硬さ';
+  const hardnessInput = document.createElement('input');
+  hardnessInput.type = 'range';
+  hardnessInput.min = '0';
+  hardnessInput.max = String(HARDNESS_STEPS);
+  hardnessInput.step = '1';
+  hardnessInput.setAttribute('aria-label', '運動の硬さ');
+  const setHardness = (h: number) => {
+    state.hardness = h;
+    // 上下の2拍子は叩きでしかできないので、硬さを変えたら横の運動に戻す
+    if (h !== 1) state.vertical2 = false;
+    rebuild();
+  };
+  hardnessInput.addEventListener('input', () => setHardness(Number(hardnessInput.value) / HARDNESS_STEPS));
+  const tickRow = document.createElement('div');
+  tickRow.className = 'hardness-ticks';
+  const ticks = MOTIONS.map((m) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.style.left = `${MOTION_POSITIONS[m] * 100}%`;
+    // 「柔らかいしゃくい」などは2行にして幅を抑える
+    b.innerHTML = MOTION_LABELS[m].replace('しゃくい', '<br>しゃくい');
+    b.addEventListener('click', () => setHardness(MOTION_POSITIONS[m]));
+    tickRow.append(b);
+    return b;
+  });
+  hardnessWrap.append(hardnessHead, hardnessInput, tickRow);
+  row().append(hardnessWrap);
 
-  createSegmented(
+  const beatsControl = createSegmented(
     row(),
     '拍子',
     ([2, 3, 4] as TimeSignature[]).map((b) => ({ value: b, label: `${b}拍子` })),
     state.beats,
     (v) => {
       state.beats = v;
+      rebuild();
+    },
+  );
+
+  // 2拍子の叩きだけ、上下の運動も選べる
+  const directionRow = row();
+  directionRow.classList.add('direction');
+  const directionControl = createSegmented(
+    directionRow,
+    '2拍子の向き',
+    [
+      { value: false, label: '横の運動' },
+      { value: true, label: '上下の運動' },
+    ],
+    state.vertical2,
+    (v) => {
+      state.vertical2 = v;
       rebuild();
     },
   );
@@ -173,6 +238,10 @@ export function initDemoMode() {
     pause: () => {
       state.playing = false;
       updatePlayLabel();
+    },
+    configure: (opts) => {
+      Object.assign(state, opts);
+      rebuild();
     },
   };
 

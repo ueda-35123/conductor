@@ -6,11 +6,15 @@ import * as THREE from 'three';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
-import type { ConductingMotion } from '../model/trajectory';
+import type { ConductingMotion, Vec3 } from '../model/trajectory';
 import { ConductorFigure, HEAD_LAYER, solveArm } from './arm';
+import { SpeedTrail } from './speedTrail';
 
 const BACKGROUND = new THREE.Color(0x191919);
-const TRAIL_POINTS = 240;
+const TRAIL_POINTS = 360;
+/** 軌跡の太さ（半径、メートル）：最も遅いとき〜最も速いとき */
+const TRAIL_RADIUS_MIN = 0.0015;
+const TRAIL_RADIUS_MAX = 0.011;
 
 interface ViewDef {
   cell: HTMLElement;
@@ -53,8 +57,9 @@ export class StageView {
   private readonly scene = new THREE.Scene();
   private readonly figure = new ConductorFigure();
   private readonly views: ViewDef[];
-  private readonly trail: Line2;
-  private readonly trailMaterial: LineMaterial;
+  private readonly trail = new SpeedTrail(TRAIL_POINTS);
+  /** 1小節の中の最高速度（太さの基準） */
+  private maxSpeed = 1;
   private readonly outline: Line2;
   private readonly outlineMaterial: LineMaterial;
   private readonly markers = new THREE.Group();
@@ -87,8 +92,6 @@ export class StageView {
     this.scene.add(floor);
     this.scene.add(this.figure.group);
 
-    this.trailMaterial = new LineMaterial({ linewidth: 4, vertexColors: true, worldUnits: false });
-    this.trail = new Line2(new LineGeometry(), this.trailMaterial);
     this.outlineMaterial = new LineMaterial({
       color: 0x5a5a5a,
       linewidth: 1.5,
@@ -97,12 +100,12 @@ export class StageView {
       gapSize: 0.012,
     });
     this.outline = new Line2(new LineGeometry(), this.outlineMaterial);
-    this.scene.add(this.trail, this.outline, this.markers);
+    this.scene.add(this.trail.mesh, this.outline, this.markers);
 
     // 指揮者目線: 自分の目の位置から打点のあたりを見下ろす（頭は映さない）
     const conductorCam = new THREE.PerspectiveCamera(58, 1, 0.05, 20);
     conductorCam.position.set(0.03, 1.63, -0.1);
-    conductorCam.lookAt(0.1, 1.15, -0.62);
+    conductorCam.lookAt(0.1, 1.22, -0.62);
 
     // 正面: 奏者の席から指揮者を見る
     const frontCam = new THREE.PerspectiveCamera(24, 1, 0.1, 20);
@@ -116,7 +119,7 @@ export class StageView {
     ];
 
     // 3D の線とスプライトは両方のカメラに映す
-    for (const o of [this.trail, this.outline, this.markers]) o.layers.enable(HEAD_LAYER);
+    for (const o of [this.trail.mesh, this.outline, this.markers]) o.layers.enable(HEAD_LAYER);
   }
 
   setMotion(motion: ConductingMotion, color: string) {
@@ -131,7 +134,17 @@ export class StageView {
     this.outline.geometry = og;
     this.outline.computeLineDistances();
 
+    let maxSpeed = 1e-6;
+    const dt = motion.measureDuration / 2000;
+    for (let k = 0; k < 2000; k++) {
+      const a = motion.positionAt(k * dt);
+      const b = motion.positionAt((k + 1) * dt);
+      maxSpeed = Math.max(maxSpeed, Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / dt);
+    }
+    this.maxSpeed = maxSpeed;
+
     this.markers.clear();
+    const placed: number[][] = [];
     motion.ictusPositions().forEach((p, i) => {
       const dot = new THREE.Mesh(
         new THREE.SphereGeometry(0.008, 12, 8),
@@ -140,7 +153,10 @@ export class StageView {
       dot.position.set(...p);
       dot.layers.enable(HEAD_LAYER);
       const label = makeNumberSprite(String(i + 1));
-      label.position.set(p[0], p[1] - 0.035, p[2]);
+      // 同じ位置の点（2拍子の①②など）は番号を横にずらす
+      const overlaps = placed.filter((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 0.03).length;
+      placed.push(p);
+      label.position.set(p[0] + overlaps * 0.05, p[1] - 0.035, p[2]);
       label.layers.enable(HEAD_LAYER);
       this.markers.add(dot, label);
     });
@@ -152,30 +168,22 @@ export class StageView {
     if (!motion) return;
     this.figure.setPose(solveArm(motion.positionAt(t)));
 
-    // 直前の約1.5拍ぶん（速さの違いが明るさで見えるように短めにする）
-    const span = Math.min(motion.beatDuration * 1.5, motion.measureDuration * 0.95);
+    // 直前のほぼ1小節ぶん。太さで速さを表す（原典の図解と同じ）。古いほど背景色に近づける
+    const span = motion.measureDuration * 0.97;
     const dt = span / (TRAIL_POINTS - 1);
-    const pts: number[][] = [];
+    const pts: Vec3[] = [];
     for (let k = TRAIL_POINTS - 1; k >= 0; k--) pts.push(motion.positionAt(t - k * dt));
-    const speeds = pts.map((_, i) => {
+    const radii = pts.map((_, i) => {
       const q = pts[Math.max(i - 1, 0)];
       const r = pts[Math.min(i + 1, pts.length - 1)];
-      return Math.hypot(r[0] - q[0], r[1] - q[1], r[2] - q[2]) / (2 * dt);
+      const v = Math.hypot(r[0] - q[0], r[1] - q[1], r[2] - q[2]) / ((Math.min(i + 1, pts.length - 1) - Math.max(i - 1, 0)) * dt);
+      return TRAIL_RADIUS_MIN + (TRAIL_RADIUS_MAX - TRAIL_RADIUS_MIN) * Math.min(v / this.maxSpeed, 1);
     });
-    const maxSpeed = Math.max(...speeds, 1e-6);
-    const colors: number[] = [];
-    const c = new THREE.Color();
-    pts.forEach((_, i) => {
+    const colors = pts.map((_, i) => {
       const age = 1 - i / (pts.length - 1); // 0 = 今, 1 = 古い
-      const brightness = 0.25 + 0.75 * (speeds[i] / maxSpeed); // 速いほど明るい
-      c.copy(BACKGROUND).lerp(this.color, brightness * (1 - age) ** 0.7);
-      colors.push(c.r, c.g, c.b);
+      return BACKGROUND.clone().lerp(this.color, 0.3 + 0.7 * (1 - age) ** 1.5);
     });
-    this.trail.geometry.dispose();
-    const g = new LineGeometry();
-    g.setPositions(pts.flat());
-    g.setColors(colors);
-    this.trail.geometry = g;
+    this.trail.update(pts, radii, colors);
   }
 
   render() {
@@ -196,7 +204,6 @@ export class StageView {
       camera.aspect = r.width / Math.max(r.height, 1);
       camera.fov = fovForAspect(baseFov, camera.aspect);
       camera.updateProjectionMatrix();
-      this.trailMaterial.resolution.set(r.width, r.height);
       this.outlineMaterial.resolution.set(r.width, r.height);
       this.renderer.render(this.scene, camera);
     }
