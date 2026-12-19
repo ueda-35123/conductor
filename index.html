@@ -21,7 +21,14 @@
           <div class="view-cell" id="view-front">
             <span class="view-label">正面（奏者目線）</span>
           </div>
-          <span class="beat-indicator" id="beat-indicator" aria-live="off"></span>
+          <div class="stage-top">
+            <span class="beat-indicator" id="beat-indicator" aria-live="off"></span>
+            <button type="button" class="stage-button" id="stage-expand">映像を大きく</button>
+          </div>
+          <div class="stage-float" id="stage-float" hidden>
+            <button type="button" class="stage-button" id="stage-play"></button>
+            <button type="button" class="stage-button" id="stage-restore">元に戻す</button>
+          </div>
         </section>
 
         <section class="panel">

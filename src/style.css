@@ -109,10 +109,63 @@ body {
   z-index: 1;
 }
 
-.beat-indicator {
+/* 映像の右上：拍数と「映像を大きく」ボタン */
+.stage-top {
   position: absolute;
   top: 8px;
   right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  z-index: 2;
+}
+
+.stage-button {
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: rgba(17, 17, 17, 0.8);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 映像を大きくしたときだけ出る、右下の操作ボタン */
+.stage-float {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: flex;
+  gap: 8px;
+  z-index: 2;
+}
+
+.stage-float .stage-button {
+  min-height: 44px;
+  padding: 6px 16px;
+  font-size: 14px;
+}
+
+/* 映像だけを大きくする：タブと操作パネルを隠し、2視点を画面いっぱいにする */
+body.stage-expanded .mode-tabs,
+body.stage-expanded .panel,
+body.stage-expanded #stage-expand {
+  display: none;
+}
+
+body.stage-expanded .shell {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+body.stage-expanded .app {
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.beat-indicator {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
@@ -355,6 +408,11 @@ body {
   }
   .graph-body {
     height: 80px;
+  }
+  /* 横向きでは右上だと「正面」の見出しに重なるので、右下に置く（大きくしたときは右上のまま） */
+  body:not(.stage-expanded) .stage-top {
+    top: auto;
+    bottom: 8px;
   }
 }
 

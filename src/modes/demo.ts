@@ -208,15 +208,36 @@ export function initDemoMode() {
   const playButton = document.createElement('button');
   playButton.type = 'button';
   playButton.className = 'play-button';
+  // 映像を大きくしたときの右下のボタン（再生・一時停止と、元に戻す）
+  const floatPlay = $('stage-play');
   const updatePlayLabel = () => {
     playButton.textContent = state.playing ? '❚❚ 一時停止' : '▶ 再生';
+    floatPlay.textContent = playButton.textContent;
   };
-  playButton.addEventListener('click', () => {
+  const togglePlay = () => {
     state.playing = !state.playing;
     updatePlayLabel();
-  });
+  };
+  playButton.addEventListener('click', togglePlay);
+  floatPlay.addEventListener('click', togglePlay);
   updatePlayLabel();
   row().append(playButton);
+
+  // ---- 映像だけを大きくする ----
+  const expandButton = $('stage-expand');
+  const restoreButton = $('stage-restore');
+  const setExpanded = (on: boolean) => {
+    document.body.classList.toggle('stage-expanded', on);
+    $('stage-float').hidden = !on;
+    // 元に戻したら、グラフを今の大きさで描き直す
+    if (!on) graph.draw();
+    (on ? restoreButton : expandButton).focus();
+  };
+  expandButton.addEventListener('click', () => setExpanded(true));
+  restoreButton.addEventListener('click', () => setExpanded(false));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && document.body.classList.contains('stage-expanded')) setExpanded(false);
+  });
 
   // ---- 描画ループ ----
   let last = performance.now();
