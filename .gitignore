@@ -2,3 +2,6 @@ node_modules/
 dist/
 .env
 *.local
+
+# 参考資料（書籍の写真など。著作物のためコミットしない）
+references/
