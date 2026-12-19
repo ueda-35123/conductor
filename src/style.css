@@ -218,10 +218,27 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-.segmented button[aria-checked='true'] {
+.segmented button[aria-checked='true'],
+.segmented button[aria-pressed='true'] {
   background: var(--surface-2);
   color: var(--text-primary);
   font-weight: 600;
+}
+
+/* オン・オフのボタンは、オンのときに印を付けて、選択式のボタンと見分けられるようにする */
+.segmented button[aria-pressed]::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1.5px solid currentColor;
+  box-sizing: border-box;
+  flex: none;
+}
+
+.segmented button[aria-pressed='true']::before {
+  background: var(--motion-color);
+  border-color: var(--motion-color);
 }
 
 .swatch {

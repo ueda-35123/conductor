@@ -9,7 +9,7 @@ import {
 import { ConductingMotion, type MotionSettings } from '../model/trajectory';
 import { StageView } from '../scene/views';
 import { AccelGraph } from '../ui/accelGraph';
-import { createSegmented, createSlider } from '../ui/controls';
+import { createSegmented, createSlider, createToggles } from '../ui/controls';
 
 const MOTIONS: MotionName[] = ['heikin', 'softShakui', 'hardShakui', 'tataki'];
 /** スライダーの細かさ（目盛りの名前の位置 1/3, 2/3 にぴったり止まるよう 3 の倍数） */
@@ -164,6 +164,18 @@ export function initDemoMode() {
       state.vertical2 = v;
       rebuild();
     },
+  );
+
+  // 表示：軌跡と図形の点線を、それぞれオン・オフする
+  createToggles(
+    row(),
+    '表示',
+    [
+      { key: 'trail', label: '軌跡' },
+      { key: 'outline', label: '図形の点線' },
+    ],
+    { trail: true, outline: true },
+    (key, on) => stage.setVisibility({ [key]: on }),
   );
 
   const sliders = row();

@@ -169,6 +169,15 @@ export class StageView {
     });
   }
 
+  /** 軌跡と図形の点線（打点の番号を含む）を表示するかどうか */
+  setVisibility(opts: { trail?: boolean; outline?: boolean }) {
+    if (opts.trail !== undefined) this.trail.mesh.visible = opts.trail;
+    if (opts.outline !== undefined) {
+      this.outline.visible = opts.outline;
+      this.markers.visible = opts.outline;
+    }
+  }
+
   /** 時刻 t の姿勢と、直前の軌跡を描く */
   update(t: number) {
     const motion = this.motion;

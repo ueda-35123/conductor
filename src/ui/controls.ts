@@ -43,6 +43,33 @@ export function createSegmented<T>(
   return { set };
 }
 
+/** 1つずつオン・オフできるボタンの組（いくつでもオンにできる） */
+export function createToggles<K extends string>(
+  container: HTMLElement,
+  name: string,
+  options: { key: K; label: string }[],
+  initial: Record<K, boolean>,
+  onChange: (key: K, on: boolean) => void,
+) {
+  const group = document.createElement('div');
+  group.className = 'segmented';
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', name);
+  for (const opt of options) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = opt.label;
+    b.setAttribute('aria-pressed', String(initial[opt.key]));
+    b.addEventListener('click', () => {
+      const on = b.getAttribute('aria-pressed') !== 'true';
+      b.setAttribute('aria-pressed', String(on));
+      onChange(opt.key, on);
+    });
+    group.append(b);
+  }
+  container.append(group);
+}
+
 export function createSlider(
   container: HTMLElement,
   label: string,
