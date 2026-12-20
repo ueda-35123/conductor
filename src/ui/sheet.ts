@@ -1,29 +1,61 @@
 /**
  * 下から引き出す操作パネル（ボトムシート）。閉じた状態では帯（ピーク）だけが見える。
- * つまみや帯をタップすると開閉する。開閉の状態は次に開いたときにも引き継ぐ。
+ * 帯をタップするか、上下にスワイプすると開閉する。開閉の状態は次に開いたときにも引き継ぐ。
+ *
+ * 縦長の画面では、シートは映像に重ねて置き、上下に動かして出し入れする（style.css 参照）。
+ * ドラッグ中はシートだけを動かし、止まってから映像の大きさ（--sheet-visible）を変える。
  */
 const STORAGE_KEY = 'conductor.sheetOpen';
+/** これ以上動かしたらタップではなくドラッグとみなす（px） */
+const DRAG_THRESHOLD = 6;
+/** これより速く払ったら、位置に関係なくその向きに開閉する（px/ms） */
+const FLICK_VELOCITY = 0.4;
+/** シートが動き終わるまでの時間（style.css の transition と合わせる） */
+const TRANSITION_MS = 260;
+
+const portrait = window.matchMedia('(orientation: portrait)');
 
 export class BottomSheet {
   private open: boolean;
+  private drag: { startY: number; startOffset: number; lastY: number; lastTime: number; velocity: number; moved: boolean } | null = null;
+  /** ドラッグの直後に起きるクリックで、開閉が二重にならないようにする */
+  private suppressClick = false;
+  private insetTimer = 0;
 
   constructor(
     private readonly sheet: HTMLElement,
     private readonly handle: HTMLButtonElement,
-    peek: HTMLElement,
+    private readonly peek: HTMLElement,
+    private readonly body: HTMLElement,
+    private readonly layout: HTMLElement,
     private readonly onChange: (open: boolean) => void,
   ) {
     this.open = readStored();
-    // 帯のどこを押しても開閉する（帯の中のボタンなど、ほかの操作は除く）
+
     peek.addEventListener('click', (e) => {
+      if (this.suppressClick) {
+        this.suppressClick = false;
+        return;
+      }
+      // 帯の中のボタン（再生など）は開閉しない。つまみは開閉する
       const target = e.target as HTMLElement;
       if (target.closest('button, input, a') && target.closest('button') !== handle) return;
       this.setOpen(!this.open);
     });
+    peek.addEventListener('pointerdown', (e) => this.onPointerDown(e));
+    peek.addEventListener('pointermove', (e) => this.onPointerMove(e));
+    peek.addEventListener('pointerup', (e) => this.onPointerUp(e));
+    peek.addEventListener('pointercancel', () => this.cancelDrag());
+
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && this.open) this.setOpen(false);
     });
-    this.apply();
+
+    // 帯の高さ（文字の大きさなどで変わる）と画面の向きが変わったら、映像の大きさを合わせ直す
+    new ResizeObserver(() => this.updateLayout(true)).observe(peek);
+    portrait.addEventListener('change', () => this.updateLayout(true));
+
+    this.apply(true);
   }
 
   get isOpen() {
@@ -31,21 +63,104 @@ export class BottomSheet {
   }
 
   setOpen(open: boolean) {
-    if (open === this.open) return;
+    if (open === this.open) {
+      this.apply(false);
+      return;
+    }
     this.open = open;
     try {
       localStorage.setItem(STORAGE_KEY, String(open));
     } catch {
       // 保存できない環境（プライベートブラウズなど）では引き継がない
     }
-    this.apply();
+    this.apply(false);
   }
 
-  private apply() {
+  private apply(immediate: boolean) {
     this.sheet.classList.toggle('open', this.open);
+    this.sheet.style.transform = '';
     this.handle.setAttribute('aria-expanded', String(this.open));
     this.handle.setAttribute('aria-label', this.open ? '操作パネルを閉じる' : '操作パネルを開く');
+    // 縦長で閉じているときは、画面外の操作部品にフォーカスが移らないようにする
+    this.body.inert = portrait.matches && !this.open;
+    this.updateLayout(immediate);
     this.onChange(this.open);
+  }
+
+  /** シートが閉じたときに見える高さ（帯の高さ）と、映像の下端を設定する */
+  private updateLayout(immediate: boolean) {
+    const peekHeight = this.peek.offsetHeight;
+    this.sheet.style.setProperty('--peek-height', `${peekHeight}px`);
+    const setInset = () => {
+      const visible = this.open ? this.sheet.offsetHeight : peekHeight;
+      this.layout.style.setProperty('--sheet-visible', `${visible}px`);
+    };
+    window.clearTimeout(this.insetTimer);
+    // 閉じるときはすぐ映像を広げ（シートの裏で広がる）、開くときはシートが上がりきってから縮める
+    if (immediate || !this.open) setInset();
+    else this.insetTimer = window.setTimeout(setInset, TRANSITION_MS);
+  }
+
+  /** 閉じた位置までの距離（px）。0 = 開いた位置 */
+  private closedOffset() {
+    return Math.max(this.sheet.offsetHeight - this.peek.offsetHeight, 0);
+  }
+
+  private onPointerDown(e: PointerEvent) {
+    if (!portrait.matches || e.button !== 0) return;
+    // 帯の中の再生ボタンなどは、ドラッグの起点にしない
+    const target = e.target as HTMLElement;
+    if (target.closest('button, input, a') && target.closest('button') !== this.handle) return;
+    this.drag = {
+      startY: e.clientY,
+      startOffset: this.open ? 0 : this.closedOffset(),
+      lastY: e.clientY,
+      lastTime: e.timeStamp,
+      velocity: 0,
+      moved: false,
+    };
+  }
+
+  private onPointerMove(e: PointerEvent) {
+    const d = this.drag;
+    if (!d) return;
+    const dy = e.clientY - d.startY;
+    if (!d.moved) {
+      if (Math.abs(dy) < DRAG_THRESHOLD) return;
+      d.moved = true;
+      this.peek.setPointerCapture(e.pointerId);
+      this.sheet.classList.add('dragging');
+    }
+    const dt = e.timeStamp - d.lastTime;
+    if (dt > 0) d.velocity = (e.clientY - d.lastY) / dt;
+    d.lastY = e.clientY;
+    d.lastTime = e.timeStamp;
+    const offset = Math.min(Math.max(d.startOffset + dy, 0), this.closedOffset());
+    this.sheet.style.transform = `translateY(${offset}px)`;
+  }
+
+  private onPointerUp(e: PointerEvent) {
+    const d = this.drag;
+    this.drag = null;
+    if (!d || !d.moved) return;
+    this.suppressClick = true;
+    // クリックが起きない場合に備えて、少し後に解除する
+    window.setTimeout(() => (this.suppressClick = false), 0);
+    this.sheet.classList.remove('dragging');
+    const closed = this.closedOffset();
+    const offset = Math.min(Math.max(d.startOffset + e.clientY - d.startY, 0), closed);
+    let open: boolean;
+    if (d.velocity < -FLICK_VELOCITY) open = true;
+    else if (d.velocity > FLICK_VELOCITY) open = false;
+    else open = offset < closed / 2;
+    this.setOpen(open);
+  }
+
+  private cancelDrag() {
+    if (!this.drag) return;
+    this.drag = null;
+    this.sheet.classList.remove('dragging');
+    this.apply(false);
   }
 }
 

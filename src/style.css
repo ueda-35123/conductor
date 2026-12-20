@@ -234,9 +234,9 @@ body.stage-expanded .app {
   font-size: 14px;
 }
 
-/* シートの中身：閉じているときは隠し、開いたら画面の約55%の高さでスクロールする */
+/* シートの中身（スクロールできる） */
 .sheet-body {
-  display: none;
+  display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 0 12px 12px;
@@ -245,12 +245,49 @@ body.stage-expanded .app {
   min-height: 0;
 }
 
-.sheet.open {
-  height: 55dvh;
+/*
+ * 縦長：シートは映像に重ねて置き、上下に動かして出し入れする。
+ * 映像の下端は --sheet-visible（見えているシートの高さ）で決まり、
+ * シートが止まった時点で JS が更新する（ドラッグ中は映像の大きさを変えない）。
+ */
+@media (orientation: portrait) {
+  .app {
+    position: relative;
+    display: block;
+  }
+  .stage {
+    position: absolute;
+    inset: 0 0 var(--sheet-visible, 72px) 0;
+  }
+  .sheet {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 55dvh;
+    transform: translateY(calc(100% - var(--peek-height, 72px)));
+    transition: transform 0.25s ease;
+    will-change: transform;
+  }
+  .sheet.open {
+    transform: translateY(0);
+  }
+  .sheet.dragging {
+    transition: none;
+  }
+  body.stage-expanded .stage {
+    bottom: 0;
+  }
+  /* 帯をつかんで動かすので、ブラウザのスクロールや引っ張って更新を起こさない */
+  .sheet-peek {
+    touch-action: none;
+  }
 }
 
-.sheet.open .sheet-body {
-  display: flex;
+@media (prefers-reduced-motion: reduce) {
+  .sheet {
+    transition: none;
+  }
 }
 
 .motion-desc {
@@ -467,12 +504,7 @@ body.stage-expanded .app {
     overflow-y: auto;
   }
   /* 横向きは右側に常に表示する（開閉はまだできない） */
-  .sheet,
-  .sheet.open {
-    height: auto;
-  }
   .sheet .sheet-body {
-    display: flex;
     overflow: visible;
   }
   .sheet-handle {

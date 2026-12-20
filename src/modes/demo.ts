@@ -228,9 +228,16 @@ export function initDemoMode() {
 
   // ---- 下から引き出す操作パネル ----
   // 開閉で映像の大きさが変わる。グラフは開いたときの幅で描き直す
-  new BottomSheet($('sheet'), $('sheet-handle') as HTMLButtonElement, $('sheet-peek'), (open) => {
-    if (open) graph.draw();
-  });
+  new BottomSheet(
+    $('sheet'),
+    $('sheet-handle') as HTMLButtonElement,
+    $('sheet-peek'),
+    $('sheet-body'),
+    $('demo-mode'),
+    (open) => {
+      if (open) graph.draw();
+    },
+  );
 
   // ---- 映像だけを大きくする ----
   const expandButton = $('stage-expand');
