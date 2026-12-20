@@ -109,7 +109,7 @@ body {
   z-index: 1;
 }
 
-/* 映像の右上：拍数と「映像を大きく」ボタン */
+/* 映像の右上：拍数 */
 .stage-top {
   position: absolute;
   top: 8px;
@@ -153,40 +153,18 @@ body {
   background: var(--surface-2);
 }
 
-body.stage-expanded .side-controls {
+/* お手本の画面では上端のタブを隠し、映像を広く取る（切り替えはシートの中） */
+body.mode-demo .shell > .mode-tabs {
   display: none;
 }
 
-/* 映像を大きくしたときだけ出る、右下の操作ボタン */
-.stage-float {
-  position: absolute;
-  right: 10px;
-  bottom: 10px;
-  display: flex;
-  gap: 8px;
-  z-index: 2;
+body.mode-demo .shell {
+  grid-template-rows: minmax(0, 1fr);
 }
 
-.stage-float .stage-button {
-  min-height: 44px;
-  padding: 6px 16px;
-  font-size: 14px;
-}
-
-/* 映像だけを大きくする：タブと操作パネルを隠し、2視点を画面いっぱいにする */
-body.stage-expanded .mode-tabs,
-body.stage-expanded .panel,
-body.stage-expanded #stage-expand {
+/* シートの中のモード切り替えは、押されている方を選択中として表示する（印は付けない） */
+.sheet-modes button[aria-pressed]::before {
   display: none;
-}
-
-body.stage-expanded .shell {
-  grid-template-rows: minmax(0, 1fr);
-}
-
-body.stage-expanded .app {
-  grid-template-rows: minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr);
 }
 
 .beat-indicator {
@@ -298,9 +276,6 @@ body.stage-expanded .app {
   }
   .sheet.dragging {
     transition: none;
-  }
-  body.stage-expanded .stage {
-    bottom: 0;
   }
   /* 帯をつかんで動かすので、ブラウザのスクロールや引っ張って更新を起こさない */
   .sheet-peek {

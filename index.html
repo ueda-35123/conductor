@@ -23,15 +23,10 @@
           </div>
           <div class="stage-top">
             <span class="beat-indicator" id="beat-indicator" aria-live="off"></span>
-            <button type="button" class="stage-button" id="stage-expand">映像を大きく</button>
           </div>
           <div class="side-controls">
             <button type="button" class="stage-button" id="side-play"></button>
             <button type="button" class="stage-button" id="side-toggle" aria-controls="sheet">操作</button>
-          </div>
-          <div class="stage-float" id="stage-float" hidden>
-            <button type="button" class="stage-button" id="stage-play"></button>
-            <button type="button" class="stage-button" id="stage-restore">元に戻す</button>
           </div>
         </section>
 
@@ -46,6 +41,11 @@
             </div>
           </div>
           <div class="sheet-body" id="sheet-body">
+            <!-- お手本の画面では、モードの切り替えをシートの中に置く（上端のタブは計測の画面だけで出す） -->
+            <div class="segmented sheet-modes" role="group" aria-label="モード">
+              <button type="button" data-mode="demo" aria-pressed="true">お手本</button>
+              <button type="button" data-mode="measure" aria-pressed="false">計測</button>
+            </div>
             <p class="motion-desc" id="motion-desc"></p>
             <div class="graph">
               <div class="graph-title">指揮棒の先の速さ（m/s）</div>
