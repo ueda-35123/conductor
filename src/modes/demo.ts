@@ -54,8 +54,8 @@ export function initDemoMode() {
     vertical2: state.vertical2,
   });
   let motion = new ConductingMotion(settings());
-  /** 縦軸の最大値（拍子・テンポごとに、最も硬い叩きで決める） */
-  const yMaxCache = new Map<string, number>();
+  /** 速さの基準（拍子・テンポごとの叩きの最高速度） */
+  const referenceSpeedCache = new Map<string, number>();
 
   function rebuild() {
     // 硬さやテンポを変えても、小節の中の同じ位置から続ける
@@ -63,7 +63,17 @@ export function initDemoMode() {
     motion = new ConductingMotion(settings());
     state.time = fraction * motion.measureDuration;
 
-    stage.setMotion(motion, color);
+    // 同じ拍子・テンポの叩きの最高速度を基準にする。
+    // グラフの縦軸と軌跡の太さを、硬さを変えても同じ目盛りで比べられるようにするため
+    const key = `${state.beats}/${state.tempo}/${state.vertical2}`;
+    let referenceSpeed = referenceSpeedCache.get(key);
+    if (referenceSpeed === undefined) {
+      const hardest = new ConductingMotion({ ...settings(), hardness: 1 }).sample();
+      referenceSpeed = Math.max(...hardest.speed);
+      referenceSpeedCache.set(key, referenceSpeed);
+    }
+
+    stage.setMotion(motion, color, referenceSpeed);
     const samples = motion.sample();
     const name = nearestMotion(state.hardness);
     const exact = Math.abs(MOTION_POSITIONS[name] - state.hardness) < 1e-6;
@@ -73,15 +83,7 @@ export function initDemoMode() {
       color,
       `${label}・${state.beats}拍子の指揮棒の先の速さ`,
     );
-    // 硬さを変えても見比べられるよう、縦軸は叩きの最高速度にそろえる
-    const key = `${state.beats}/${state.tempo}/${state.vertical2}`;
-    let yMax = yMaxCache.get(key);
-    if (yMax === undefined) {
-      const hardest = new ConductingMotion({ ...settings(), hardness: 1 }).sample();
-      yMax = Math.max(...hardest.speed);
-      yMaxCache.set(key, yMax);
-    }
-    graph.setYMax(yMax);
+    graph.setYMax(referenceSpeed);
 
     const direction = state.beats === 2 ? (state.vertical2 ? '・上下' : '・横') : '';
     $('motion-title').textContent = `${label}（${state.beats}拍子${direction}）`;

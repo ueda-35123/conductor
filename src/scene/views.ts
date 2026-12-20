@@ -65,7 +65,8 @@ export class StageView {
   private readonly views: ViewDef[];
   private readonly trail = new SpeedTrail(TRAIL_POINTS);
   /** 1小節の中の最高速度（太さの基準） */
-  private maxSpeed = 1;
+  /** 軌跡が最も太くなる速さ（m/s）。全運動で共通の基準 */
+  private referenceSpeed = 1;
   private readonly outline: Line2;
   private readonly outlineMaterial: LineMaterial;
   private readonly markers = new THREE.Group();
@@ -131,9 +132,14 @@ export class StageView {
     for (const o of [this.trail.mesh, this.outline, this.markers]) o.layers.enable(HEAD_LAYER);
   }
 
-  setMotion(motion: ConductingMotion, color: string) {
+  /**
+   * 表示する運動を設定する。
+   * referenceSpeed は軌跡が最も太くなる速さ（m/s）で、速さと太さの関係を全運動で同じにするために外から渡す。
+   */
+  setMotion(motion: ConductingMotion, color: string, referenceSpeed: number) {
     this.motion = motion;
     this.color.set(color);
+    this.referenceSpeed = Math.max(referenceSpeed, 1e-6);
 
     const outlinePts = motion.outline();
     outlinePts.push(outlinePts[0]);
@@ -142,15 +148,6 @@ export class StageView {
     og.setPositions(outlinePts.flat());
     this.outline.geometry = og;
     this.outline.computeLineDistances();
-
-    let maxSpeed = 1e-6;
-    const dt = motion.measureDuration / 2000;
-    for (let k = 0; k < 2000; k++) {
-      const a = motion.positionAt(k * dt);
-      const b = motion.positionAt((k + 1) * dt);
-      maxSpeed = Math.max(maxSpeed, Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / dt);
-    }
-    this.maxSpeed = maxSpeed;
 
     this.markers.clear();
     const placed: number[][] = [];
@@ -195,7 +192,7 @@ export class StageView {
       const q = pts[Math.max(i - 1, 0)];
       const r = pts[Math.min(i + 1, pts.length - 1)];
       const v = Math.hypot(r[0] - q[0], r[1] - q[1], r[2] - q[2]) / ((Math.min(i + 1, pts.length - 1) - Math.max(i - 1, 0)) * dt);
-      return TRAIL_RADIUS_MIN + (TRAIL_RADIUS_MAX - TRAIL_RADIUS_MIN) * Math.min(v / this.maxSpeed, 1);
+      return TRAIL_RADIUS_MIN + (TRAIL_RADIUS_MAX - TRAIL_RADIUS_MIN) * Math.min(v / this.referenceSpeed, 1);
     });
     // 今の位置は不透明、古いほど透明にして、尾の端で消す
     const alphas = pts.map((_, i) => (i / (pts.length - 1)) ** 1.5);
