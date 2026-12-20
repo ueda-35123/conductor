@@ -4,6 +4,8 @@
  *
  * 縦長の画面では、シートは映像に重ねて置き、上下に動かして出し入れする（style.css 参照）。
  * ドラッグ中はシートだけを動かし、止まってから映像の大きさ（--sheet-visible）を変える。
+ * 横向きの画面では、右から出し入れするサイドパネルになる（映像の右端は --sheet-visible-x）。
+ * 横向きではスワイプは使わず、bindToggle で結び付けたボタンで開閉する。
  */
 const STORAGE_KEY = 'conductor.sheetOpen';
 /** これ以上動かしたらタップではなくドラッグとみなす（px） */
@@ -21,6 +23,7 @@ export class BottomSheet {
   /** ドラッグの直後に起きるクリックで、開閉が二重にならないようにする */
   private suppressClick = false;
   private insetTimer = 0;
+  private readonly toggles: HTMLElement[] = [];
 
   constructor(
     private readonly sheet: HTMLElement,
@@ -37,6 +40,8 @@ export class BottomSheet {
         this.suppressClick = false;
         return;
       }
+      // 横向きではパネルの見出しを押しても閉じない（「操作」ボタンで開閉する）
+      if (!portrait.matches) return;
       // 帯の中のボタン（再生など）は開閉しない。つまみは開閉する
       const target = e.target as HTMLElement;
       if (target.closest('button, input, a') && target.closest('button') !== handle) return;
@@ -53,13 +58,20 @@ export class BottomSheet {
 
     // 帯の高さ（文字の大きさなどで変わる）と画面の向きが変わったら、映像の大きさを合わせ直す
     new ResizeObserver(() => this.updateLayout(true)).observe(peek);
-    portrait.addEventListener('change', () => this.updateLayout(true));
+    portrait.addEventListener('change', () => this.apply(true));
 
     this.apply(true);
   }
 
   get isOpen() {
     return this.open;
+  }
+
+  /** 押すたびに開閉するボタンを結び付ける（横向きの「操作」ボタンなど） */
+  bindToggle(button: HTMLElement) {
+    this.toggles.push(button);
+    button.addEventListener('click', () => this.setOpen(!this.open));
+    button.setAttribute('aria-expanded', String(this.open));
   }
 
   setOpen(open: boolean) {
@@ -81,8 +93,11 @@ export class BottomSheet {
     this.sheet.style.transform = '';
     this.handle.setAttribute('aria-expanded', String(this.open));
     this.handle.setAttribute('aria-label', this.open ? '操作パネルを閉じる' : '操作パネルを開く');
-    // 縦長で閉じているときは、画面外の操作部品にフォーカスが移らないようにする
+    for (const b of this.toggles) b.setAttribute('aria-expanded', String(this.open));
+    // 閉じているときは、画面外の操作部品にフォーカスが移らないようにする
+    // （縦長は帯だけ見えているので中身だけ、横向きはパネル全体が画面外）
     this.body.inert = portrait.matches && !this.open;
+    this.sheet.inert = !portrait.matches && !this.open;
     this.updateLayout(immediate);
     this.onChange(this.open);
   }
@@ -92,8 +107,13 @@ export class BottomSheet {
     const peekHeight = this.peek.offsetHeight;
     this.sheet.style.setProperty('--peek-height', `${peekHeight}px`);
     const setInset = () => {
-      const visible = this.open ? this.sheet.offsetHeight : peekHeight;
-      this.layout.style.setProperty('--sheet-visible', `${visible}px`);
+      if (portrait.matches) {
+        const visible = this.open ? this.sheet.offsetHeight : peekHeight;
+        this.layout.style.setProperty('--sheet-visible', `${visible}px`);
+      } else {
+        const visible = this.open ? this.sheet.offsetWidth : 0;
+        this.layout.style.setProperty('--sheet-visible-x', `${visible}px`);
+      }
     };
     window.clearTimeout(this.insetTimer);
     // 閉じるときはすぐ映像を広げ（シートの裏で広がる）、開くときはシートが上がりきってから縮める

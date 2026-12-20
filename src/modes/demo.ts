@@ -213,9 +213,12 @@ export function initDemoMode() {
   playButton.className = 'play-button';
   // 映像を大きくしたときの右下のボタン（再生・一時停止と、元に戻す）
   const floatPlay = $('stage-play');
+  // 横向きのときの映像右下の再生ボタン
+  const sidePlay = $('side-play');
   const updatePlayLabel = () => {
     playButton.textContent = state.playing ? '❚❚ 一時停止' : '▶ 再生';
     floatPlay.textContent = playButton.textContent;
+    sidePlay.textContent = playButton.textContent;
   };
   const togglePlay = () => {
     state.playing = !state.playing;
@@ -223,12 +226,13 @@ export function initDemoMode() {
   };
   playButton.addEventListener('click', togglePlay);
   floatPlay.addEventListener('click', togglePlay);
+  sidePlay.addEventListener('click', togglePlay);
   updatePlayLabel();
   $('sheet-bar-actions').append(playButton);
 
   // ---- 下から引き出す操作パネル ----
   // 開閉で映像の大きさが変わる。グラフは開いたときの幅で描き直す
-  new BottomSheet(
+  const sheet = new BottomSheet(
     $('sheet'),
     $('sheet-handle') as HTMLButtonElement,
     $('sheet-peek'),
@@ -238,6 +242,7 @@ export function initDemoMode() {
       if (open) graph.draw();
     },
   );
+  sheet.bindToggle($('side-toggle'));
 
   // ---- 映像だけを大きくする ----
   const expandButton = $('stage-expand');
