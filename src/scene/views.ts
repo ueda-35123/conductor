@@ -11,7 +11,9 @@ import { ConductorFigure, HEAD_LAYER, solveArm } from './arm';
 import { SpeedTrail } from './speedTrail';
 
 const BACKGROUND = new THREE.Color(0x191919);
-const TRAIL_POINTS = 360;
+const TRAIL_POINTS = 120;
+/** 軌跡（尾）として残す長さ（拍）。同じ時間だけ残すので、尾が長いほど速い */
+const TRAIL_BEATS = 1 / 3;
 /** 軌跡の太さ（半径、メートル）：最も遅いとき〜最も速いとき */
 const TRAIL_RADIUS_MIN = 0.0015;
 const TRAIL_RADIUS_MAX = 0.011;
@@ -184,8 +186,8 @@ export class StageView {
     if (!motion) return;
     this.figure.setPose(solveArm(motion.positionAt(t)));
 
-    // 直前のほぼ1小節ぶん。太さで速さを表す（原典の図解と同じ）。古いほど背景色に近づける
-    const span = motion.measureDuration * 0.97;
+    // 直前の短い時間だけ尾として残す。尾の長さと太さで速さを表す（太さは原典の図解と同じ）
+    const span = motion.beatDuration * TRAIL_BEATS;
     const dt = span / (TRAIL_POINTS - 1);
     const pts: Vec3[] = [];
     for (let k = TRAIL_POINTS - 1; k >= 0; k--) pts.push(motion.positionAt(t - k * dt));
@@ -195,11 +197,9 @@ export class StageView {
       const v = Math.hypot(r[0] - q[0], r[1] - q[1], r[2] - q[2]) / ((Math.min(i + 1, pts.length - 1) - Math.max(i - 1, 0)) * dt);
       return TRAIL_RADIUS_MIN + (TRAIL_RADIUS_MAX - TRAIL_RADIUS_MIN) * Math.min(v / this.maxSpeed, 1);
     });
-    const colors = pts.map((_, i) => {
-      const age = 1 - i / (pts.length - 1); // 0 = 今, 1 = 古い
-      return BACKGROUND.clone().lerp(this.color, 0.3 + 0.7 * (1 - age) ** 1.5);
-    });
-    this.trail.update(pts, radii, colors);
+    // 今の位置は不透明、古いほど透明にして、尾の端で消す
+    const alphas = pts.map((_, i) => (i / (pts.length - 1)) ** 1.5);
+    this.trail.update(pts, radii, this.color, alphas);
   }
 
   render() {

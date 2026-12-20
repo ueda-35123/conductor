@@ -1,6 +1,6 @@
 /**
  * 速さで太さが変わる軌跡（原典の図解と同じく「太いほど速い」）。
- * 点の並びに沿って、半径の変わる管を作る。
+ * 点の並びに沿って、半径の変わる管を作る。古い所ほど透明にして、後ろの図形を隠さない。
  */
 import * as THREE from 'three';
 import type { Vec3 } from '../model/trajectory';
@@ -15,7 +15,7 @@ export class SpeedTrail {
 
   constructor(private readonly count: number) {
     this.positions = new Float32Array(count * RING * 3);
-    this.colors = new Float32Array(count * RING * 3);
+    this.colors = new Float32Array(count * RING * 4);
     const index: number[] = [];
     for (let i = 0; i < count - 1; i++) {
       for (let r = 0; r < RING; r++) {
@@ -28,16 +28,22 @@ export class SpeedTrail {
     }
     this.geometry.setIndex(index);
     this.geometry.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
-    this.geometry.setAttribute('color', new THREE.BufferAttribute(this.colors, 3));
+    // 色は RGBA（不透明度つき）
+    this.geometry.setAttribute('color', new THREE.BufferAttribute(this.colors, 4));
     this.mesh = new THREE.Mesh(
       this.geometry,
-      new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({
+        vertexColors: true,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
     );
     this.mesh.frustumCulled = false;
   }
 
-  /** 点・半径・色を与えて形を作り直す（配列の長さは count） */
-  update(points: Vec3[], radii: number[], colors: THREE.Color[]) {
+  /** 点・半径・不透明度を与えて形を作り直す（配列の長さは count） */
+  update(points: Vec3[], radii: number[], color: THREE.Color, alphas: number[]) {
     const t = new THREE.Vector3();
     const n = new THREE.Vector3();
     const b = new THREE.Vector3();
@@ -65,9 +71,11 @@ export class SpeedTrail {
         this.positions[k] = p.x;
         this.positions[k + 1] = p.y;
         this.positions[k + 2] = p.z;
-        this.colors[k] = colors[i].r;
-        this.colors[k + 1] = colors[i].g;
-        this.colors[k + 2] = colors[i].b;
+        const c = (i * RING + r) * 4;
+        this.colors[c] = color.r;
+        this.colors[c + 1] = color.g;
+        this.colors[c + 2] = color.b;
+        this.colors[c + 3] = alphas[i];
       }
     }
     this.geometry.attributes.position.needsUpdate = true;
