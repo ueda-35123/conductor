@@ -16,7 +16,7 @@ const TRAIL_POINTS = 180;
 const TRAIL_BEATS = 1;
 /** 軌跡の太さ（半径、メートル）：最も遅いとき〜最も速いとき */
 const TRAIL_RADIUS_MIN = 0.0015;
-const TRAIL_RADIUS_MAX = 0.011;
+const TRAIL_RADIUS_MAX = 0.018;
 
 interface ViewDef {
   cell: HTMLElement;
