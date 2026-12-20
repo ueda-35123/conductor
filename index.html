@@ -31,16 +31,24 @@
           </div>
         </section>
 
-        <section class="panel">
-          <div class="motion-info">
-            <h1 id="motion-title"></h1>
-            <p id="motion-desc"></p>
+        <section class="panel sheet" id="sheet" aria-label="操作パネル">
+          <div class="sheet-peek" id="sheet-peek">
+            <button type="button" class="sheet-handle" id="sheet-handle" aria-controls="sheet-body">
+              <span class="sheet-grip" aria-hidden="true"></span>
+            </button>
+            <div class="sheet-bar">
+              <h1 id="motion-title"></h1>
+              <div class="sheet-bar-actions" id="sheet-bar-actions"></div>
+            </div>
           </div>
-          <div class="graph">
-            <div class="graph-title">指揮棒の先の速さ（m/s）</div>
-            <div class="graph-body" id="graph"></div>
+          <div class="sheet-body" id="sheet-body">
+            <p class="motion-desc" id="motion-desc"></p>
+            <div class="graph">
+              <div class="graph-title">指揮棒の先の速さ（m/s）</div>
+              <div class="graph-body" id="graph"></div>
+            </div>
+            <div class="controls" id="controls"></div>
           </div>
-          <div class="controls" id="controls"></div>
         </section>
       </main>
 

@@ -175,25 +175,85 @@ body.stage-expanded .app {
   z-index: 1;
 }
 
-/* ---- 下の操作パネル ---- */
+/* ---- 下から引き出す操作パネル（ボトムシート） ---- */
 .panel {
   background: var(--surface-1);
   border-top: 1px solid var(--border);
-  padding: 10px 12px 12px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  min-height: 0;
 }
 
-.motion-info h1 {
-  font-size: 16px;
-  margin: 0 0 2px;
+/* 閉じていても見える帯：つまみ・運動名・再生ボタン */
+.sheet-peek {
+  flex: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sheet-handle {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  padding: 8px 0 6px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.sheet-grip {
+  width: 40px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--text-secondary);
+  opacity: 0.6;
+}
+
+.sheet-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 12px;
+  /* iPhone の下端のスワイプ（ホームに戻る）と重ならないよう、下に余白を取る */
+  padding: 0 12px 12px;
 }
 
-.motion-info p {
+.sheet-bar h1 {
+  font-size: 16px;
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheet-bar .play-button {
+  flex: none;
+  min-height: 40px;
+  padding: 0 16px;
+  font-size: 14px;
+}
+
+/* シートの中身：閉じているときは隠し、開いたら画面の約55%の高さでスクロールする */
+.sheet-body {
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 12px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+}
+
+.sheet.open {
+  height: 55dvh;
+}
+
+.sheet.open .sheet-body {
+  display: flex;
+}
+
+.motion-desc {
   margin: 0;
   font-size: 12px;
   line-height: 1.5;
@@ -405,6 +465,21 @@ body.stage-expanded .app {
     border-top: 0;
     border-left: 1px solid var(--border);
     overflow-y: auto;
+  }
+  /* 横向きは右側に常に表示する（開閉はまだできない） */
+  .sheet,
+  .sheet.open {
+    height: auto;
+  }
+  .sheet .sheet-body {
+    display: flex;
+    overflow: visible;
+  }
+  .sheet-handle {
+    display: none;
+  }
+  .sheet-bar {
+    padding-top: 10px;
   }
   .graph-body {
     height: 80px;

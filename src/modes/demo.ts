@@ -10,6 +10,7 @@ import { ConductingMotion, type MotionSettings } from '../model/trajectory';
 import { StageView } from '../scene/views';
 import { AccelGraph } from '../ui/accelGraph';
 import { createSegmented, createSlider, createToggles } from '../ui/controls';
+import { BottomSheet } from '../ui/sheet';
 
 const MOTIONS: MotionName[] = ['heikin', 'softShakui', 'hardShakui', 'tataki'];
 /** スライダーの細かさ（目盛りの名前の位置 1/3, 2/3 にぴったり止まるよう 3 の倍数） */
@@ -223,7 +224,13 @@ export function initDemoMode() {
   playButton.addEventListener('click', togglePlay);
   floatPlay.addEventListener('click', togglePlay);
   updatePlayLabel();
-  row().append(playButton);
+  $('sheet-bar-actions').append(playButton);
+
+  // ---- 下から引き出す操作パネル ----
+  // 開閉で映像の大きさが変わる。グラフは開いたときの幅で描き直す
+  new BottomSheet($('sheet'), $('sheet-handle') as HTMLButtonElement, $('sheet-peek'), (open) => {
+    if (open) graph.draw();
+  });
 
   // ---- 映像だけを大きくする ----
   const expandButton = $('stage-expand');
