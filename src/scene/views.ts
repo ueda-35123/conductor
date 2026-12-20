@@ -11,9 +11,9 @@ import { ConductorFigure, HEAD_LAYER, solveArm } from './arm';
 import { SpeedTrail } from './speedTrail';
 
 const BACKGROUND = new THREE.Color(0x191919);
-const TRAIL_POINTS = 120;
+const TRAIL_POINTS = 180;
 /** 軌跡（尾）として残す長さ（拍）。同じ時間だけ残すので、尾が長いほど速い */
-const TRAIL_BEATS = 1 / 3;
+const TRAIL_BEATS = 1;
 /** 軌跡の太さ（半径、メートル）：最も遅いとき〜最も速いとき */
 const TRAIL_RADIUS_MIN = 0.0015;
 const TRAIL_RADIUS_MAX = 0.011;
