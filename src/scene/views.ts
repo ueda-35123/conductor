@@ -113,7 +113,7 @@ export class StageView {
     // 目から見て、図形の最も高い頭上の頂点は約5°下、打点と番号は約56°下にあるので、
     // その中間（約30°下）を向き、上下に余白を足して約66°を必ず映す。
     const conductorCam = new THREE.PerspectiveCamera(66, 1, 0.05, 20);
-    conductorCam.position.set(0.03, 1.63, -0.1);
+    conductorCam.position.set(0.03, 1.58, -0.09);
     conductorCam.lookAt(0.09, 1.33, -0.62);
 
     // 正面: 奏者の席から指揮者を見る
