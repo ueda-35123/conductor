@@ -70,32 +70,72 @@ export function createToggles<K extends string>(
   container.append(group);
 }
 
-export function createSlider(
+/**
+ * スライダーと数値の入力欄を組にした操作部品。どちらを動かしても、もう一方が同じ値になる。
+ * 入力欄は確定（Enter か、欄の外をタップ）した時点で反映し、範囲外は端の値に丸め、数字でなければ元に戻す。
+ */
+export function createNumberSlider(
   container: HTMLElement,
   label: string,
-  opts: { min: number; max: number; step: number; value: number; format: (v: number) => string },
+  opts: { min: number; max: number; step: number; value: number; prefix?: string },
   onInput: (value: number) => void,
 ) {
-  const wrap = document.createElement('label');
+  const wrap = document.createElement('div');
   wrap.className = 'slider';
-  const head = document.createElement('span');
+  const head = document.createElement('div');
   head.className = 'slider-head';
-  const name = document.createElement('span');
+  const name = document.createElement('label');
   name.textContent = label;
-  const out = document.createElement('output');
-  out.textContent = opts.format(opts.value);
-  head.append(name, out);
-  const input = document.createElement('input');
-  input.type = 'range';
-  input.min = String(opts.min);
-  input.max = String(opts.max);
-  input.step = String(opts.step);
-  input.value = String(opts.value);
-  input.addEventListener('input', () => {
-    const v = Number(input.value);
-    out.textContent = opts.format(v);
+  const valueBox = document.createElement('span');
+  valueBox.className = 'slider-value';
+  if (opts.prefix) valueBox.append(opts.prefix);
+  const field = document.createElement('input');
+  field.type = 'text';
+  field.inputMode = 'numeric';
+  field.autocomplete = 'off';
+  field.className = 'number-field';
+  field.value = String(opts.value);
+  const fieldId = `field-${label}`;
+  field.id = fieldId;
+  name.htmlFor = fieldId;
+  valueBox.append(field);
+  head.append(name, valueBox);
+
+  const range = document.createElement('input');
+  range.type = 'range';
+  range.min = String(opts.min);
+  range.max = String(opts.max);
+  range.step = String(opts.step);
+  range.value = String(opts.value);
+  range.setAttribute('aria-label', label);
+
+  let current = opts.value;
+  const commit = (v: number) => {
+    current = v;
+    field.value = String(v);
+    range.value = String(v);
     onInput(v);
+  };
+
+  range.addEventListener('input', () => commit(Number(range.value)));
+  field.addEventListener('change', () => {
+    // 全角数字も受け付ける
+    const text = field.value.trim().replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+    const v = Number(text);
+    if (text === '' || !Number.isFinite(v)) {
+      field.value = String(current);
+      return;
+    }
+    const stepped = Math.round(v / opts.step) * opts.step;
+    const clamped = Math.min(Math.max(stepped, opts.min), opts.max);
+    if (clamped === current) field.value = String(current);
+    else commit(clamped);
   });
-  wrap.append(head, input);
+  field.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') field.blur();
+  });
+  field.addEventListener('focus', () => field.select());
+
+  wrap.append(head, range);
   container.append(wrap);
 }

@@ -9,7 +9,7 @@ import {
 import { ConductingMotion, type MotionSettings } from '../model/trajectory';
 import { StageView } from '../scene/views';
 import { AccelGraph } from '../ui/accelGraph';
-import { createSegmented, createSlider, createToggles } from '../ui/controls';
+import { createNumberSlider, createSegmented, createToggles } from '../ui/controls';
 import { BottomSheet } from '../ui/sheet';
 
 const MOTIONS: MotionName[] = ['heikin', 'softShakui', 'hardShakui', 'tataki'];
@@ -37,7 +37,6 @@ export function initDemoMode() {
     /** 2拍子を上下の運動にする（叩きのときだけ選べる） */
     vertical2: false,
     tempo: 60,
-    playbackRate: 1,
     playing: true,
     /** 小節の中の時刻（秒） */
     time: 0,
@@ -181,32 +180,15 @@ export function initDemoMode() {
     (key, on) => stage.setVisibility({ [key]: on }),
   );
 
-  const sliders = row();
-  createSlider(
-    sliders,
+  createNumberSlider(
+    row(),
     'テンポ',
-    { min: 40, max: 140, step: 2, value: state.tempo, format: (v) => `♩=${v}` },
+    { min: 40, max: 208, step: 1, value: state.tempo, prefix: '♩=' },
     (v) => {
       state.tempo = v;
       rebuild();
     },
   );
-  const rateWrap = document.createElement('div');
-  rateWrap.className = 'slider';
-  const rateHead = document.createElement('span');
-  rateHead.className = 'slider-head';
-  rateHead.textContent = '再生速度';
-  rateWrap.append(rateHead);
-  createSegmented(
-    rateWrap,
-    '再生速度',
-    [0.25, 0.5, 1].map((r) => ({ value: r, label: `${r}×` })),
-    state.playbackRate,
-    (v) => {
-      state.playbackRate = v;
-    },
-  );
-  sliders.append(rateWrap);
 
   const playButton = document.createElement('button');
   playButton.type = 'button';
@@ -252,7 +234,7 @@ export function initDemoMode() {
       return;
     }
     if (state.playing) {
-      state.time = (state.time + dt * state.playbackRate) % motion.measureDuration;
+      state.time = (state.time + dt) % motion.measureDuration;
     }
     stage.update(state.time);
     stage.render();

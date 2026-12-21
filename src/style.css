@@ -403,14 +403,37 @@ body {
 .slider-head {
   display: flex;
   justify-content: space-between;
+  align-items: center;
 }
 
-.slider output {
+.slider-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   color: var(--text-primary);
-  font-variant-numeric: tabular-nums;
 }
 
-.slider input {
+.number-field {
+  width: 4.2em;
+  min-height: 32px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-0);
+  color: var(--text-primary);
+  font: inherit;
+  /* 16px 未満だと iPhone で入力時に画面が拡大されるため */
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.number-field:focus {
+  outline: 2px solid var(--motion-color);
+  outline-offset: 1px;
+}
+
+.slider input[type="range"] {
   width: 100%;
   accent-color: var(--text-primary);
   margin: 4px 0;
