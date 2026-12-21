@@ -11,6 +11,9 @@ import { ConductorFigure, HEAD_LAYER, solveArm } from './arm';
 import { SpeedTrail } from './speedTrail';
 
 const BACKGROUND = new THREE.Color(0x191919);
+
+/** 図形上の位置（正面から見た棒の先）から、腕の姿勢で決まる棒の先の 3D 位置を求める */
+const tipOf = (p: Vec3): Vec3 => solveArm(p).tip.toArray() as Vec3;
 const TRAIL_POINTS = 180;
 /** 軌跡（尾）として残す長さ（拍）。同じ時間だけ残すので、尾が長いほど速い */
 const TRAIL_BEATS = 1;
@@ -110,11 +113,11 @@ export class StageView {
     this.scene.add(this.trail.mesh, this.outline, this.markers);
 
     // 指揮者目線: 自分の目の位置から打点のあたりを見下ろす（頭は映さない）。
-    // 目から見て、図形の最も高い頭上の頂点は約5°下、打点と番号は約56°下にあるので、
-    // その中間（約30°下）を向き、上下に余白を足して約66°を必ず映す。
-    const conductorCam = new THREE.PerspectiveCamera(66, 1, 0.05, 20);
+    // 目から見て、図形の最も高い頭上の頂点はほぼ目の高さ、打点のときのこぶしは約60°下にあるので、
+    // その中間（約30°下）を向き、上下に余白を足して約70°を必ず映す。
+    const conductorCam = new THREE.PerspectiveCamera(70, 1, 0.05, 20);
     conductorCam.position.set(0.03, 1.58, -0.09);
-    conductorCam.lookAt(0.09, 1.33, -0.62);
+    conductorCam.lookAt(0.08, 1.24, -0.69);
 
     // 正面: 奏者の席から指揮者を見る
     const frontCam = new THREE.PerspectiveCamera(24, 1, 0.1, 20);
@@ -123,8 +126,8 @@ export class StageView {
     frontCam.layers.enable(HEAD_LAYER);
 
     this.views = [
-      // 横は図形の左右の端（約 ±35°）に余白を足す
-      { cell: conductorCell, camera: conductorCam, fitV: 66, fitH: 80 },
+      // 横は図形の左右の端（左に約24°、右に約33°）に余白を足す
+      { cell: conductorCell, camera: conductorCam, fitV: 70, fitH: 70 },
       { cell: frontCell, camera: frontCam, fitV: 24, fitH: 24 },
     ];
 
@@ -141,7 +144,9 @@ export class StageView {
     this.color.set(color);
     this.referenceSpeed = Math.max(referenceSpeed, 1e-6);
 
-    const outlinePts = motion.outline();
+    // 図形・打点・軌跡は、腕の姿勢から求めた棒の先の実際の位置で描く
+    // （正面から見た形は図形と一致し、奥行きは腕の動きで変わる）
+    const outlinePts = motion.outline().map(tipOf);
     outlinePts.push(outlinePts[0]);
     this.outline.geometry.dispose();
     const og = new LineGeometry();
@@ -151,7 +156,7 @@ export class StageView {
 
     this.markers.clear();
     const placed: number[][] = [];
-    motion.ictusPositions().forEach((p, i) => {
+    motion.ictusPositions().map(tipOf).forEach((p, i) => {
       const dot = new THREE.Mesh(
         new THREE.SphereGeometry(0.008, 12, 8),
         new THREE.MeshBasicMaterial({ color: 0xefefef }),
@@ -187,7 +192,7 @@ export class StageView {
     const span = motion.beatDuration * TRAIL_BEATS;
     const dt = span / (TRAIL_POINTS - 1);
     const pts: Vec3[] = [];
-    for (let k = TRAIL_POINTS - 1; k >= 0; k--) pts.push(motion.positionAt(t - k * dt));
+    for (let k = TRAIL_POINTS - 1; k >= 0; k--) pts.push(tipOf(motion.positionAt(t - k * dt)));
     const radii = pts.map((_, i) => {
       const q = pts[Math.max(i - 1, 0)];
       const r = pts[Math.min(i + 1, pts.length - 1)];

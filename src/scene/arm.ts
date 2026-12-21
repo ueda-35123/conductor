@@ -17,10 +17,18 @@ export const BODY = {
   /** 手首から握り（こぶしの中心）まで */
   hand: 0.08,
   baton: 0.36,
-  /** 指揮棒の向きを決める基準点。ここから指揮棒の先へ向かう向きに棒を構える */
-  batonPivot: new THREE.Vector3(0.48, 1.06, 0.1),
-  /** 肘が張り出す向き（右・やや下） */
-  elbowPole: new THREE.Vector3(1, -0.6, 0.2).normalize(),
+  /** 握りから指揮棒の先まで（握りは棒の根元から約3cm） */
+  batonFromGrip: 0.33,
+  /**
+   * こぶしが動く面の奥行き（z）。原典の「こぶしと身体の前面の距離は常に一定」に従う。
+   * 上腕を少し前に出して前腕を水平にした基本位置で、こぶしが来る位置。
+   */
+  fistDepth: -0.42,
+  /**
+   * 前腕の向きに対する指揮棒の向きの補正（手首の角度）。小さく一定にする。
+   * やや内側（左）・やや上に向け、前腕との角度は約10°。
+   */
+  wristSet: new THREE.Vector3(-0.15, 0.08, 0),
 };
 
 /** 頭は「指揮者目線」カメラでは隠すため別レイヤーに置く */
@@ -30,28 +38,82 @@ export interface ArmPose {
   shoulder: THREE.Vector3;
   elbow: THREE.Vector3;
   wrist: THREE.Vector3;
+  /** こぶし（握り）の中心 */
+  grip: THREE.Vector3;
   tip: THREE.Vector3;
 }
 
-/** 指揮棒の先の位置から、手首と肘の位置を求める（2関節 IK） */
-export function solveArm(tipPos: Vec3): ArmPose {
-  const tip = new THREE.Vector3(...tipPos);
-  const shoulder = BODY.rightShoulder.clone();
-  const batonDir = tip.clone().sub(BODY.batonPivot).normalize();
-  const wrist = tip.clone().addScaledVector(batonDir, -BODY.baton);
+const DOWN = new THREE.Vector3(0, -1, 0);
+const RIGHT = new THREE.Vector3(1, 0, 0);
+const BACK = new THREE.Vector3(0, 0, 1);
 
-  const toWrist = wrist.clone().sub(shoulder);
-  const { upperArm: l1, forearm: l2 } = BODY;
-  const d = THREE.MathUtils.clamp(toWrist.length(), Math.abs(l1 - l2) + 1e-4, l1 + l2 - 1e-4);
-  const u = toWrist.normalize();
-  // 届かない場合は腕を伸ばしきった位置に手首を置く
-  const reachedWrist = shoulder.clone().addScaledVector(u, d);
+/**
+ * 肘が張り出す向き。基本は「下・やや外・やや後ろ」で、こぶしが高く右へ行くほど外へ開く。
+ * 人が手を動かすときの肘の傾向（docs/conducting-method.md の8章）に合わせた近似。
+ */
+function elbowPole(grip: THREE.Vector3): THREE.Vector3 {
+  const s = BODY.rightShoulder;
+  // 基本位置（前腕が水平）のこぶしの高さからの上がり具合と、肩からの右への出具合
+  const rise = grip.y - (s.y - BODY.upperArm);
+  const right = grip.x - s.x;
+  const out = THREE.MathUtils.clamp(0.3 + 0.5 * Math.max(rise, 0) + 0.4 * right, 0.15, 0.6);
+  return DOWN.clone().addScaledVector(RIGHT, out).addScaledVector(BACK, 0.25).normalize();
+}
+
+/** こぶしの位置から、肘・手首・指揮棒の先を求める（肩〜肘〜こぶしの2関節 IK） */
+export function poseFromGrip(gripPos: THREE.Vector3): ArmPose {
+  const shoulder = BODY.rightShoulder.clone();
+  const l1 = BODY.upperArm;
+  const l2 = BODY.forearm + BODY.hand; // 手首は曲げず、前腕と手を一直線とみなす
+  const toGrip = gripPos.clone().sub(shoulder);
+  const d = THREE.MathUtils.clamp(toGrip.length(), Math.abs(l1 - l2) + 1e-4, l1 + l2 - 1e-4);
+  const u = toGrip.normalize();
+  // 届かない場合は腕を伸ばしきった位置にこぶしを置く
+  const grip = shoulder.clone().addScaledVector(u, d);
   const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
   const h = Math.sqrt(Math.max(l1 * l1 - a * a, 0));
-  const pole = BODY.elbowPole.clone().addScaledVector(u, -BODY.elbowPole.dot(u)).normalize();
+  const pole = elbowPole(grip);
+  pole.addScaledVector(u, -pole.dot(u)).normalize();
   const elbow = shoulder.clone().addScaledVector(u, a).addScaledVector(pole, h);
 
-  return { shoulder, elbow, wrist: reachedWrist, tip: reachedWrist.clone().addScaledVector(batonDir, BODY.baton) };
+  const forearmDir = grip.clone().sub(elbow).normalize();
+  const wrist = elbow.clone().addScaledVector(forearmDir, BODY.forearm);
+  // 指揮棒は前腕の延長に、小さく一定の手首の角度を加えた向き
+  const batonDir = forearmDir.clone().add(BODY.wristSet).normalize();
+  const tip = grip.clone().addScaledVector(batonDir, BODY.batonFromGrip);
+  return { shoulder, elbow, wrist, grip, tip };
+}
+
+/**
+ * 正面から見た指揮棒の先の位置（x, y）から、腕の姿勢を求める。
+ * こぶしは奥行き一定の面（BODY.fistDepth）の上を動き、棒の先の奥行きは腕の姿勢で決まる。
+ * こぶしの位置はニュートン法で逆算する（棒の先の x, y が目標と一致するまで）。
+ */
+export function solveArm(tipPos: Vec3): ArmPose {
+  const [tx, ty] = tipPos;
+  const z = BODY.fistDepth;
+  // 初めの見当：基本位置では棒の先はこぶしの少し左・少し上
+  let gx = tx + 0.08;
+  let gy = ty - 0.05;
+  const eps = 1e-4;
+  let pose = poseFromGrip(new THREE.Vector3(gx, gy, z));
+  for (let k = 0; k < 12; k++) {
+    const fx = pose.tip.x - tx;
+    const fy = pose.tip.y - ty;
+    if (Math.abs(fx) < 1e-6 && Math.abs(fy) < 1e-6) break;
+    const px = poseFromGrip(new THREE.Vector3(gx + eps, gy, z)).tip;
+    const py = poseFromGrip(new THREE.Vector3(gx, gy + eps, z)).tip;
+    const j11 = (px.x - pose.tip.x) / eps;
+    const j21 = (px.y - pose.tip.y) / eps;
+    const j12 = (py.x - pose.tip.x) / eps;
+    const j22 = (py.y - pose.tip.y) / eps;
+    const det = j11 * j22 - j12 * j21;
+    if (Math.abs(det) < 1e-9) break;
+    gx -= (j22 * fx - j12 * fy) / det;
+    gy -= (-j21 * fx + j11 * fy) / det;
+    pose = poseFromGrip(new THREE.Vector3(gx, gy, z));
+  }
+  return pose;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -71,6 +133,8 @@ export class ConductorFigure {
   private readonly baton: THREE.Mesh;
   private readonly elbowJoint: THREE.Mesh;
   private readonly wristJoint: THREE.Mesh;
+  private readonly fist: THREE.Mesh;
+  private readonly hand: THREE.Mesh;
 
   constructor() {
     const skin = new THREE.MeshStandardMaterial({ color: 0xd9b99b, roughness: 0.8 });
@@ -120,8 +184,11 @@ export class ConductorFigure {
     this.forearm = new THREE.Mesh(limbGeo(0.038), sleeve);
     this.baton = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.007, 1, 8), batonMat);
     this.elbowJoint = new THREE.Mesh(new THREE.SphereGeometry(0.043, 16, 12), sleeve);
-    this.wristJoint = new THREE.Mesh(new THREE.SphereGeometry(0.04, 16, 12), skin);
-    this.group.add(this.upperArm, this.forearm, this.baton, this.elbowJoint, this.wristJoint);
+    this.wristJoint = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 12), skin);
+    // こぶし（握り）
+    this.fist = new THREE.Mesh(new THREE.SphereGeometry(0.04, 16, 12), skin);
+    this.hand = new THREE.Mesh(limbGeo(0.032), skin);
+    this.group.add(this.upperArm, this.forearm, this.baton, this.elbowJoint, this.wristJoint, this.fist, this.hand);
 
     // 頭以外は全カメラに映す
     this.group.traverse((o) => {
@@ -132,8 +199,15 @@ export class ConductorFigure {
   setPose(pose: ArmPose) {
     placeLimb(this.upperArm, pose.shoulder, pose.elbow);
     placeLimb(this.forearm, pose.elbow, pose.wrist);
-    placeLimb(this.baton, pose.wrist, pose.tip);
+    // 指揮棒は根元（握りの少し後ろ）から先まで
+    const butt = pose.grip.clone().addScaledVector(
+      pose.tip.clone().sub(pose.grip).normalize(),
+      BODY.batonFromGrip - BODY.baton,
+    );
+    placeLimb(this.baton, butt, pose.tip);
     this.elbowJoint.position.copy(pose.elbow);
     this.wristJoint.position.copy(pose.wrist);
+    this.fist.position.copy(pose.grip);
+    placeLimb(this.hand, pose.wrist, pose.grip);
   }
 }
