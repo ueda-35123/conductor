@@ -40,25 +40,35 @@ body {
 }
 
 /* ---- モードの切り替え ---- */
+/* 一番上の細い帯。映像を広く取るため、できるだけ低くする */
 .mode-tabs {
   display: flex;
   gap: 4px;
-  padding: 6px 12px;
+  padding: 3px 8px;
   background: var(--surface-1);
   border-bottom: 1px solid var(--border);
 }
 
 .mode-tabs button {
+  position: relative;
   flex: 1;
-  min-height: 36px;
+  min-height: 26px;
+  padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: 6px;
   background: transparent;
   color: var(--text-secondary);
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* 見た目は細くても、押せる範囲は帯の上下いっぱいに広げる */
+.mode-tabs button::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
 }
 
 .mode-tabs button[aria-selected='true'] {
@@ -151,20 +161,6 @@ body {
 
 .side-controls .stage-button[aria-expanded='true'] {
   background: var(--surface-2);
-}
-
-/* お手本の画面では上端のタブを隠し、映像を広く取る（切り替えはシートの中） */
-body.mode-demo .shell > .mode-tabs {
-  display: none;
-}
-
-body.mode-demo .shell {
-  grid-template-rows: minmax(0, 1fr);
-}
-
-/* シートの中のモード切り替えは、押されている方を選択中として表示する（印は付けない） */
-.sheet-modes button[aria-pressed]::before {
-  display: none;
 }
 
 .beat-indicator {
