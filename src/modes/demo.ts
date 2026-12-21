@@ -6,6 +6,7 @@ import {
   nearestMotion,
   type MotionName,
 } from '../model/hardness';
+import { sampleFistAcceleration } from '../model/fistMotion';
 import { ConductingMotion, type MotionSettings } from '../model/trajectory';
 import { StageView } from '../scene/views';
 import { AccelGraph } from '../ui/accelGraph';
@@ -13,6 +14,12 @@ import { createNumberSlider, createSegmented, createToggles } from '../ui/contro
 import { BottomSheet } from '../ui/sheet';
 
 const MOTIONS: MotionName[] = ['heikin', 'softShakui', 'hardShakui', 'tataki'];
+
+type GraphKind = 'speed' | 'fistAccel';
+const GRAPH_KINDS: Record<GraphKind, { label: string; title: string; unit: string }> = {
+  speed: { label: '速さ', title: '指揮棒の先の速さ（m/s）', unit: 'm/s' },
+  fistAccel: { label: '加速度', title: 'こぶしの加速度の大きさ（m/s²）', unit: 'm/s²' },
+};
 /** スライダーの細かさ（目盛りの名前の位置 1/3, 2/3 にぴったり止まるよう 3 の倍数） */
 const HARDNESS_STEPS = 60;
 
@@ -36,6 +43,8 @@ export function initDemoMode() {
     beats: 4 as TimeSignature,
     /** 2拍子を上下の運動にする（叩きのときだけ選べる） */
     vertical2: false,
+    /** グラフに出す量：指揮棒の先の速さ、またはこぶしの加速度（スマホの計測と同じ量） */
+    graphKind: 'speed' as GraphKind,
     tempo: 60,
     playing: true,
     /** 小節の中の時刻（秒） */
@@ -56,6 +65,8 @@ export function initDemoMode() {
   let motion = new ConductingMotion(settings());
   /** 速さの基準（拍子・テンポごとの叩きの最高速度） */
   const referenceSpeedCache = new Map<string, number>();
+  /** こぶしの加速度の縦軸の基準（拍子・テンポごとの叩きの最大値） */
+  const referenceFistAccelCache = new Map<string, number>();
 
   function rebuild() {
     // 硬さやテンポを変えても、小節の中の同じ位置から続ける
@@ -74,16 +85,10 @@ export function initDemoMode() {
     }
 
     stage.setMotion(motion, color, referenceSpeed);
-    const samples = motion.sample();
     const name = nearestMotion(state.hardness);
     const exact = Math.abs(MOTION_POSITIONS[name] - state.hardness) < 1e-6;
     const label = exact ? MOTION_LABELS[name] : `${MOTION_LABELS[name]}に近い運動`;
-    graph.setData(
-      { time: samples.time, value: samples.speed, duration: motion.measureDuration, marks: samples.ictusTimes },
-      color,
-      `${label}・${state.beats}拍子の指揮棒の先の速さ`,
-    );
-    graph.setYMax(referenceSpeed);
+    updateGraph(label, key, referenceSpeed);
 
     const direction = state.beats === 2 ? (state.vertical2 ? '・上下' : '・横') : '';
     $('motion-title').textContent = `${label}（${state.beats}拍子${direction}）`;
@@ -96,6 +101,48 @@ export function initDemoMode() {
     directionControl.set(state.vertical2);
     beatsControl.set(state.beats);
   }
+
+  /** グラフを、選んでいる量（速さ／こぶしの加速度）で描き直す */
+  function updateGraph(label: string, key: string, referenceSpeed: number) {
+    const info = GRAPH_KINDS[state.graphKind];
+    $('graph-title').textContent = info.title;
+    graph.setUnit(info.unit);
+    if (state.graphKind === 'speed') {
+      const s = motion.sample();
+      graph.setData(
+        { time: s.time, value: s.speed, duration: motion.measureDuration, marks: s.ictusTimes },
+        color,
+        `${label}・${state.beats}拍子の${info.title}`,
+      );
+      graph.setYMax(referenceSpeed);
+      return;
+    }
+    // 硬さを変えても見比べられるよう、縦軸は同じ拍子・テンポの叩きの最大値にそろえる
+    let reference = referenceFistAccelCache.get(key);
+    if (reference === undefined) {
+      reference = Math.max(...sampleFistAcceleration(new ConductingMotion({ ...settings(), hardness: 1 })).accel);
+      referenceFistAccelCache.set(key, reference);
+    }
+    const f = sampleFistAcceleration(motion);
+    graph.setData(
+      { time: f.time, value: f.accel, duration: motion.measureDuration, marks: f.ictusTimes },
+      color,
+      `${label}・${state.beats}拍子の${info.title}`,
+    );
+    graph.setYMax(reference);
+  }
+
+  // グラフに出す量の切り替え
+  createSegmented(
+    $('graph-kind'),
+    'グラフに出す量',
+    (Object.keys(GRAPH_KINDS) as GraphKind[]).map((k) => ({ value: k, label: GRAPH_KINDS[k].label })),
+    state.graphKind,
+    (v) => {
+      state.graphKind = v;
+      rebuild();
+    },
+  ).group.classList.add('compact');
 
   // ---- 操作パネル ----
   const controls = $('controls');

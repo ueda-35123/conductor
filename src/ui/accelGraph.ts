@@ -25,7 +25,7 @@ export class AccelGraph {
   private color = '#ffffff';
   private yMax = 1;
   /** 値の単位（なぞったときの表示に使う） */
-  private readonly unit: string;
+  private unit: string;
 
   constructor(container: HTMLElement, unit = 'm/s²') {
     this.unit = unit;
@@ -62,6 +62,11 @@ export class AccelGraph {
     this.yMax = niceCeil(max * 1.05);
     this.canvas.setAttribute('aria-label', label);
     this.draw();
+  }
+
+  /** 値の単位を変える（表示する量を切り替えたとき） */
+  setUnit(unit: string) {
+    this.unit = unit;
   }
 
   /** 再生位置。null で非表示 */

@@ -298,6 +298,28 @@ body {
   margin-bottom: 2px;
 }
 
+/* グラフの見出しと、表示する量の切り替え */
+.graph-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.graph-head .graph-title {
+  margin-bottom: 0;
+}
+
+/* 小さな切り替え（グラフの見出しの横に置く） */
+.segmented.compact button {
+  min-height: 28px;
+  padding: 0 10px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
 .graph-body {
   position: relative;
   height: 96px;

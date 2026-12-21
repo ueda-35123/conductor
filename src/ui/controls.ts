@@ -12,7 +12,7 @@ export function createSegmented<T>(
   options: SegmentOption<T>[],
   initial: T,
   onChange: (value: T) => void,
-): { set: (value: T) => void } {
+): { set: (value: T) => void; group: HTMLElement } {
   const group = document.createElement('div');
   group.className = 'segmented';
   group.setAttribute('role', 'radiogroup');
@@ -40,7 +40,7 @@ export function createSegmented<T>(
   };
   set(initial);
   container.append(group);
-  return { set };
+  return { set, group };
 }
 
 /** 1つずつオン・オフできるボタンの組（いくつでもオンにできる） */
