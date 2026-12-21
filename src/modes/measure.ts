@@ -78,7 +78,7 @@ export function initMeasureMode(root: HTMLElement) {
 
   function showSamples(list: SensorSample[], start: number, duration: number) {
     const value = list.map((s) => magnitude(s.acc));
-    graph.setData({ time: list.map((s) => s.t), value, duration, start, marks: [] }, color, '計測した加速度の大きさ');
+    graph.setData({ time: list.map((s) => s.t), value, duration, start, marks: [] }, color, '計測したこぶし（スマホ）の加速度の大きさ');
     // 小さな揺れで縦軸が大きく変わらないよう、最低でも 20 m/s² まで表示する
     graph.setYMax(Math.max(20, ...value));
     graph.setCursor(null);
