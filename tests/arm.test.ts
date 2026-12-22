@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TimeSignature } from '../src/model/beatPatterns';
 import { ConductingMotion } from '../src/model/trajectory';
-import { BODY, solveArm, type ArmPose } from '../src/scene/arm';
+import { BODY, solveArm, type ArmPose } from '../src/model/arm';
 
 const CASES: { beats: TimeSignature; hardness: number; vertical2?: boolean }[] = [];
 for (const beats of [2, 3, 4] as TimeSignature[]) {

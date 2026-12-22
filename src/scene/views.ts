@@ -7,7 +7,8 @@ import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import type { ConductingMotion, Vec3 } from '../model/trajectory';
-import { ConductorFigure, HEAD_LAYER, solveArm } from './arm';
+import { solveArm } from '../model/arm';
+import { ConductorFigure, HEAD_LAYER } from './arm';
 import { SpeedTrail } from './speedTrail';
 
 const BACKGROUND = new THREE.Color(0x191919);

@@ -1,8 +1,8 @@
 /**
  * お手本の運動での「こぶしの加速度」。スマホを握って計測した加速度と同じ量にして比べるためのもの。
- * こぶしの位置は腕のモデル（scene/arm.ts）で求める。重力は含まない（スマホの「重力を除いた加速度」と同じ）。
+ * こぶしの位置は腕のモデル（model/arm.ts）で求める。重力は含まない（スマホの「重力を除いた加速度」と同じ）。
  */
-import { solveArm } from '../scene/arm';
+import { solveArm } from './arm';
 import type { ConductingMotion } from './trajectory';
 
 export interface FistSamples {
