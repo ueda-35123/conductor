@@ -2,7 +2,10 @@
  * 記録したセンサーの値から、スマホの向き（姿勢）を推定する。
  *
  * スマホの座標（W3C の仕様）：x は画面の右、y は画面の上（カメラの側）、z は画面から顔に向かう向き。
- * 角速度は beta が x 軸、gamma が y 軸、alpha が z 軸まわり（度/秒）。
+ * 角速度（度/秒）の alpha・beta・gamma がどの軸まわりかは、ブラウザによって違う。
+ * iPhone の Safari では alpha が x、beta が y、gamma が z 軸まわり（実機の記録で確認）。
+ * 仕様の説明どおり alpha が z、beta が x、gamma が y 軸まわりのブラウザもありうるので、
+ * 記録ごとに重力の向きの変わり方と合う方を選ぶ（detectRotationAxes）。
  * 世界の座標はお手本と同じ：Y が上、指揮者は -Z（前）を向き、X が右。
  *
  * 方法：
@@ -23,7 +26,12 @@ export type Quat = [number, number, number, number];
 const GRAVITY = 9.81;
 const DEG = Math.PI / 180;
 
+/** 角速度の alpha・beta・gamma をどの軸まわりとみなすか */
+export type RotationAxes = 'alphaX' | 'alphaZ';
+
 export interface OrientationOptions {
+  /** 角速度の軸の割り当て。省略すると記録から選ぶ */
+  axes?: RotationAxes;
   /** 構えている時間とみなす、記録の始めの長さ（秒） */
   calibrationSec?: number;
   /** 重力で傾きを直す強さ（1/秒）。大きいほど早く直すが、振りの加速度に引っぱられやすい */
@@ -36,6 +44,8 @@ export interface OrientationTrack {
   quats: Float64Array;
   /** 重力の値の符号が仕様と逆の端末だったか（古い iOS など） */
   gravityFlipped: boolean;
+  /** 使った角速度の軸の割り当て */
+  axes: RotationAxes;
 }
 
 // ---- ベクトルとクォータニオンの小道具 ----
@@ -106,7 +116,48 @@ function quatFromRows(r0: Vec3, r1: Vec3, r2: Vec3): Quat {
 }
 
 /** 角速度（度/秒、alpha・beta・gamma）をスマホの x・y・z 軸まわりの角速度（ラジアン/秒）にする */
-const bodyRate = (rot: Vec3): Vec3 => [rot[1] * DEG, rot[2] * DEG, rot[0] * DEG];
+const bodyRate = (rot: Vec3, axes: RotationAxes): Vec3 =>
+  axes === 'alphaX' ? [rot[0] * DEG, rot[1] * DEG, rot[2] * DEG] : [rot[1] * DEG, rot[2] * DEG, rot[0] * DEG];
+
+/** 重力の向き（重力込みの加速度 − 重力を除いた加速度）を単位ベクトルで。符号は問わない */
+const gravityDir = (s: SensorSample): Vec3 =>
+  normalize([s.accG[0] - s.acc[0], s.accG[1] - s.acc[1], s.accG[2] - s.acc[2]]);
+
+/**
+ * 短い区間ごとに、始めの重力の向きを角速度で回して、区間の終わりに測った重力の向きとのずれ（度）を平均する。
+ * 軸の割り当てが正しければ、ずれは小さい
+ */
+export function rotationConsistency(samples: SensorSample[], axes: RotationAxes, windowSamples = 20): number {
+  let sum = 0;
+  let count = 0;
+  for (let i0 = 0; i0 + windowSamples < samples.length; i0 += Math.max(1, windowSamples >> 1)) {
+    let u = gravityDir(samples[i0]);
+    for (let i = i0; i < i0 + windowSamples; i++) {
+      const dt = Math.min(Math.max(samples[i + 1].t - samples[i].t, 0), 0.1);
+      const a = bodyRate(samples[i].rot, axes);
+      const b = bodyRate(samples[i + 1].rot, axes);
+      const w: Vec3 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+      // 世界に止まっているベクトルは、スマホから見ると du/dt = u × ω で回る
+      u = rotate(conjugate(quatFromRotationVector([w[0] * dt, w[1] * dt, w[2] * dt])), u);
+    }
+    sum += angleBetween(u, gravityDir(samples[i0 + windowSamples]));
+    count++;
+  }
+  return count ? sum / count : 0;
+}
+
+/**
+ * 角速度の軸の割り当てを、記録から選ぶ。2つの割り当てで重力の向きの変わり方との合い方を比べ、
+ * はっきり差があるときだけ合う方を選ぶ。
+ * ほとんど回していない記録では、センサーのずれだけで見誤るので、iPhone の割り当てにする
+ */
+export function detectRotationAxes(samples: SensorSample[]): RotationAxes {
+  const meanRate = samples.reduce((sum, s) => sum + norm(s.rot), 0) / Math.max(samples.length, 1);
+  if (meanRate < 15) return 'alphaX';
+  const x = rotationConsistency(samples, 'alphaX');
+  const z = rotationConsistency(samples, 'alphaZ');
+  return z < x * 0.7 && x - z > 0.5 ? 'alphaZ' : 'alphaX';
+}
 
 /**
  * 記録の始めの姿勢から、スマホの座標を世界の座標に移す向きを決める。
@@ -128,7 +179,8 @@ export function estimateOrientation(samples: SensorSample[], opts: OrientationOp
   const n = samples.length;
   const time = new Float64Array(n);
   const quats = new Float64Array(n * 4);
-  if (n === 0) return { time, quats, gravityFlipped: false };
+  const axes = opts.axes ?? detectRotationAxes(samples);
+  if (n === 0) return { time, quats, gravityFlipped: false, axes };
 
   // 構えている間の重力の向き。画面は上向きのはずなので、z が負なら符号が逆の端末とみなす
   const t0 = samples[0].t;
@@ -153,8 +205,8 @@ export function estimateOrientation(samples: SensorSample[], opts: OrientationOp
     if (i > 0) {
       const dt = Math.min(Math.max(s.t - samples[i - 1].t, 0), 0.1);
       // 前の時刻から今の時刻までの回転（2つの角速度の平均を使う）
-      const a = bodyRate(samples[i - 1].rot);
-      const b = bodyRate(s.rot);
+      const a = bodyRate(samples[i - 1].rot, axes);
+      const b = bodyRate(s.rot, axes);
       const omega: Vec3 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
 
       // 重力で傾きを直す：測った上向きと、今の向きから予想した上向きのずれの分だけ回す。
@@ -172,7 +224,7 @@ export function estimateOrientation(samples: SensorSample[], opts: OrientationOp
     time[i] = s.t;
     quats.set(q, i * 4);
   }
-  return { time, quats, gravityFlipped };
+  return { time, quats, gravityFlipped, axes };
 }
 
 /** i 番目の時刻の向き */

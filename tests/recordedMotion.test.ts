@@ -50,7 +50,8 @@ describe('記録の向きから腕の動きを作る', () => {
     time.push(t);
     dirs.push(tiltUp(batonDir(truthAt(t)), (20 * Math.PI) / 180));
   }
-  const rec = new RecordedMotion(time, dirs);
+  // 構えた向きを基本位置とし、向きの変化をそのまま移す設定で、逆算の正しさを確かめる
+  const rec = new RecordedMotion(time, dirs, { gain: 1, centeringSec: 0 });
 
   it('持ち方の違い（20°）を消して、お手本と同じこぶしの位置になる', () => {
     let worst = 0;
@@ -86,7 +87,60 @@ it('センサーの値から作れる（止まっていれば基本位置のま�
   for (let i = 0; i <= 60; i++) {
     samples.push({ t: i / 60, acc: [0, 0, 0], accG: [0, 2, 9.6], rot: [0, 0, 0], ori: null });
   }
-  const rec = RecordedMotion.fromRecording({ version: 1, createdAt: '', userAgent: '', intervalMs: 16, samples });
+  const rec = RecordedMotion.fromRecording(
+    { version: 1, createdAt: '', userAgent: '', intervalMs: 16, samples },
+    { gain: 1, centeringSec: 0 },
+  );
   expect(rec.duration).toBeCloseTo(1);
   expect(rec.gripAt(0.9).distanceTo(basicPose().grip)).toBeLessThan(0.001);
+});
+
+describe('動きの中心を、お手本の図形の中心に合わせる', () => {
+  // お手本の叩き（4拍子）を9小節（30秒）振った向き（100Hz）
+  const m = new ConductingMotion({ beats: 4, hardness: 1, tempo: 72 });
+  const time: number[] = [];
+  const base: Vec3[] = [];
+  for (let i = 0; i <= Math.round(9 * m.measureDuration * 100); i++) {
+    time.push(i / 100);
+    base.push(batonDir(solveArm(m.positionAt(i / 100))));
+  }
+  const yawed = (d: Vec3, angle: number): Vec3 => {
+    const { yaw, pitch } = directionAngles(d);
+    const y = yaw + angle;
+    return [Math.sin(y) * Math.cos(pitch), Math.sin(pitch), -Math.cos(y) * Math.cos(pitch)];
+  };
+  const reference = new RecordedMotion(time, base);
+  const maxDiff = (other: RecordedMotion) => {
+    let worst = 0;
+    // 平均を取る範囲（前後 7.5 秒）が記録の端にかからない所で比べる
+    for (let t = 7.5; t < other.duration - 7.5; t += 0.05) worst = Math.max(worst, other.gripAt(t).distanceTo(reference.gripAt(t)));
+    return worst;
+  };
+
+  it('スマホを持つ角度の違い（上に 20°）は消える', () => {
+    const rec = new RecordedMotion(time, base.map((d) => tiltUp(d, (20 * Math.PI) / 180)));
+    expect(maxDiff(rec)).toBeLessThan(0.002);
+  });
+
+  it('左右の向きがゆっくりずれても（3°/秒）消える', () => {
+    const rec = new RecordedMotion(time, base.map((d, i) => yawed(d, (-3 * Math.PI) / 180 * time[i])));
+    expect(maxDiff(rec)).toBeLessThan(0.002);
+  });
+
+  it('中心にしたお手本の図形（4拍子・硬さ中ほど）の向きをそのまま入れると、同じ高さを動く（倍率 1 のとき）', () => {
+    const mid = new ConductingMotion({ beats: 4, hardness: 0.5, tempo: 60 });
+    const t: number[] = [];
+    const d: Vec3[] = [];
+    for (let i = 0; i <= Math.round(8 * mid.measureDuration * 100); i++) {
+      t.push(i / 100);
+      d.push(batonDir(solveArm(mid.positionAt(i / 100))));
+    }
+    const same = new RecordedMotion(t, d, { gain: 1 });
+    let worst = 0;
+    for (let x = 7.5; x < same.duration - 7.5; x += 0.05) {
+      worst = Math.max(worst, same.gripAt(x).distanceTo(solveArm(mid.positionAt(x)).grip));
+    }
+    // 向きの平均と位置の平均は少し違うので、ぴったりではない
+    expect(worst).toBeLessThan(0.02);
+  });
 });

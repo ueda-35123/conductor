@@ -3,20 +3,28 @@
  *
  * - スマホの向き（上端の向き）を指揮棒の向きとみなす
  * - 指揮棒の向きは、こぶしの位置（前腕の向き）で決まるので、その向きになるこぶしの位置を逆算する
- * - 記録の始めに構えていた向きを、お手本の基本位置の指揮棒の向きに合わせ、そこからの変化だけを使う
- *   （スマホの持ち方の個人差を消すため）
+ * - 前後数秒の向きの平均を、お手本の図形の中心の向きに合わせ、そこからの変化だけを使う
+ *   （左右のずれと、スマホの持ち方の個人差を消すため）
+ * - 実際には手首も使うので、スマホの向きの変化を縮めて前腕に移す
  * - 振り幅は向きから決まる分だけ（加速度からは補わない）
  */
 import * as THREE from 'three';
 import { estimateOrientation, batonDirection } from '../sensor/orientation';
 import type { Recording } from '../sensor/recording';
 import { BODY, poseFromGrip, solveArm, type ArmPose } from './arm';
-import { PLANE_ORIGIN, type Vec3 } from './trajectory';
+import { ConductingMotion, PLANE_ORIGIN, type Vec3 } from './trajectory';
 
 /** 腕の動きを求める間隔（Hz） */
 export const RECORDED_RATE = 100;
 /** 構えている時間とみなす、記録の始めの長さ（秒）。sensor/orientation.ts と同じ */
 const CALIBRATION_SEC = 0.3;
+/** スマホの向きの変化を前腕に移す倍率の既定値（実機の記録で、お手本と同じくらいの大きさになる値） */
+export const DEFAULT_GAIN = 0.65;
+/**
+ * 動きの中心を合わせるために平均を取る幅の既定値（ガウス関数の標準偏差、秒）。
+ * 1小節の動きは平均でほぼ消える（♩=40 の4拍子（6秒）でも約3%しか残らない）
+ */
+export const DEFAULT_CENTERING_SEC = 2.5;
 /** こぶしが動ける範囲（身体の前の面の上、メートル）。届かない向きのときに腕が暴れないようにする */
 const GRIP_RANGE = { x: [-0.35, 0.65], y: [0.75, 1.75] } as const;
 
@@ -88,9 +96,50 @@ export function gripForBatonAngles(
 export interface RecordedMotionOptions {
   /**
    * スマホの向きの変化を、指揮棒の向きの変化に何倍して移すか。
-   * 実際には手首も使うので、前腕だけのモデルに移すと動きが大きすぎる場合に 1 より小さくする（実機の記録で調整）
+   * 実際には手首も使うので、前腕だけのモデルに移すと動きが大きすぎる。既定は DEFAULT_GAIN
    */
   gain?: number;
+  /**
+   * 動きの中心を合わせるために平均を取る幅（ガウス関数の標準偏差、秒）。0 なら合わせず、構えた向きを基本位置とする。
+   * 既定は DEFAULT_CENTERING_SEC。前後の向き（左右・上下）の重み付き平均を、お手本の図形の中心の向きに合わせる。
+   * - 左右：重力では左右（ヨー）のずれを直せないので、数秒の間で見れば指揮は身体の正面が中心とみなす
+   * - 上下：スマホの角度と指揮棒の角度の差（持ち方や手首の使い方）は人によって違うので、構えた向きに頼らない
+   */
+  centeringSec?: number;
+}
+
+let figureCenterCache: { yaw: number; pitch: number } | null = null;
+
+/** お手本の図形（4拍子・硬さ中ほど）を振っている間の、指揮棒の向きの平均 */
+export function figureCenterAngles(): { yaw: number; pitch: number } {
+  if (!figureCenterCache) {
+    const m = new ConductingMotion({ beats: 4, hardness: 0.5, tempo: 60 });
+    let yaw = 0;
+    let pitch = 0;
+    const n = 400;
+    for (let i = 0; i < n; i++) {
+      const a = directionAngles(batonDirOf(solveArm(m.positionAt((i / n) * m.measureDuration))));
+      yaw += a.yaw / n;
+      pitch += a.pitch / n;
+    }
+    figureCenterCache = { yaw, pitch };
+  }
+  return figureCenterCache;
+}
+
+/** ガウス関数（標準偏差 sigma 個）で重みを付けた前後の平均（端では取れる範囲だけで平均する） */
+function gaussianAverage(values: number[], sigma: number): number[] {
+  const radius = Math.ceil(sigma * 3);
+  const kernel = Array.from({ length: radius * 2 + 1 }, (_, k) => Math.exp(-0.5 * ((k - radius) / sigma) ** 2));
+  return values.map((_, i) => {
+    let sum = 0;
+    let weight = 0;
+    for (let k = Math.max(-radius, -i); k <= Math.min(radius, values.length - 1 - i); k++) {
+      sum += values[i + k] * kernel[k + radius];
+      weight += kernel[k + radius];
+    }
+    return sum / weight;
+  });
 }
 
 /** 時刻順に並んだ向きを、等間隔の時刻に並べ直す（間は線形に補間して単位ベクトルに戻す） */
@@ -135,7 +184,8 @@ export class RecordedMotion {
    * @param dirs 各時刻の指揮棒の向き（世界の座標の単位ベクトル。前が -Z）
    */
   constructor(time: ArrayLike<number>, dirs: Vec3[], opts: RecordedMotionOptions = {}) {
-    const gain = opts.gain ?? 1;
+    const gain = opts.gain ?? DEFAULT_GAIN;
+    const centering = opts.centeringSec ?? DEFAULT_CENTERING_SEC;
     const { duration, dirs: uniform } = resample(time, dirs, RECORDED_RATE);
     this.duration = duration;
 
@@ -145,16 +195,32 @@ export class RecordedMotion {
     for (let i = 0; i < nCal; i++) for (let k = 0; k < 3; k++) mean[k] += uniform[i][k];
     const start = directionAngles(mean);
     const basic = basicPose();
-    const base = directionAngles(batonDirOf(basic));
+    const base = centering > 0 ? figureCenterAngles() : directionAngles(batonDirOf(basic));
+
+    // 構えた向きからの変化（左右は角度の飛び（±180°）をつないでおく）
+    const yaws: number[] = [];
+    const pitches: number[] = [];
+    uniform.forEach((d, i) => {
+      const a = directionAngles(d);
+      const rel = wrapAngle(a.yaw - start.yaw);
+      yaws.push(i === 0 ? rel : yaws[i - 1] + wrapAngle(rel - yaws[i - 1]));
+      pitches.push(a.pitch - start.pitch);
+    });
+    if (centering > 0) {
+      const sigma = centering * RECORDED_RATE;
+      const yawCenter = gaussianAverage(yaws, sigma);
+      const pitchCenter = gaussianAverage(pitches, sigma);
+      yaws.forEach((_, i) => (yaws[i] -= yawCenter[i]));
+      pitches.forEach((_, i) => (pitches[i] -= pitchCenter[i]));
+    }
 
     this.grips = new Float64Array(uniform.length * 2);
     let guess: [number, number] = [basic.grip.x, basic.grip.y];
     let unreachable = 0;
-    uniform.forEach((d, i) => {
-      const a = directionAngles(d);
+    uniform.forEach((_, i) => {
       const target = {
-        yaw: base.yaw + gain * wrapAngle(a.yaw - start.yaw),
-        pitch: base.pitch + gain * (a.pitch - start.pitch),
+        yaw: base.yaw + gain * yaws[i],
+        pitch: base.pitch + gain * pitches[i],
       };
       const { grip, errorDeg } = gripForBatonAngles(target, guess);
       if (errorDeg > 1) unreachable++;

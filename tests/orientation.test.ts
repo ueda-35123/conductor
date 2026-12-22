@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   angleBetween,
+  detectRotationAxes,
   batonDirection,
   estimateOrientation,
   quatFromRotationVector,
   quatMultiply,
   rotate,
   type Quat,
+  type RotationAxes,
   type Vec3,
 } from '../src/sensor/orientation';
 import { GravityFilter, type SensorSample } from '../src/sensor/recording';
@@ -33,6 +35,8 @@ interface SimOptions {
   flip?: boolean;
   /** 重力を除いた加速度を出さない端末（GravityFilter で求める） */
   noLinear?: boolean;
+  /** 角速度の alpha・beta・gamma の軸の割り当て（既定は iPhone と同じ alpha = x） */
+  axes?: RotationAxes;
 }
 
 /** 本当の向きの動きから、センサーの値を作る。本当の指揮棒の向きも返す */
@@ -57,8 +61,11 @@ function simulate(q0: Quat, o: SimOptions) {
       t,
       acc,
       accG,
-      // alpha = z 軸、beta = x 軸、gamma = y 軸まわり（度/秒）
-      rot: [w[2] / DEG + b[2], w[0] / DEG + b[0], w[1] / DEG + b[1]],
+      // 度/秒。センサーのずれ（bias）はスマホの x・y・z 軸の順
+      rot:
+        o.axes === 'alphaZ'
+          ? [w[2] / DEG + b[2], w[0] / DEG + b[0], w[1] / DEG + b[1]]
+          : [w[0] / DEG + b[0], w[1] / DEG + b[1], w[2] / DEG + b[2]],
       ori: null,
     });
     truth.push(rotate(q, [0, 1, 0]));
@@ -143,5 +150,25 @@ describe('回したとき（始めの0.5秒は構えて止まっている）', (
     const linear = (t: number): Vec3 => (t < STILL ? [0, 0, 0] : [0, 20 * Math.sin(w * (t - STILL)), 0]);
     const { samples, truth } = simulate(pitched(10), { duration: STILL + 8, rate, linear, noLinear: true });
     expect(maxError(samples, truth)).toBeLessThan(5);
+  });
+});
+
+describe('角速度の軸の割り当てを記録から選ぶ', () => {
+  const w = 4 * Math.PI;
+  // 構えてから、先を上下に振りつつ左右にもひねる
+  const rate = (t: number): Vec3 =>
+    t < STILL ? [0, 0, 0] : [30 * DEG * w * Math.sin(w * (t - STILL)), 0, 20 * DEG * w * Math.sin(2 * w * (t - STILL))];
+
+  for (const axes of ['alphaX', 'alphaZ'] as RotationAxes[]) {
+    it(`${axes === 'alphaX' ? 'alpha が x 軸まわり（iPhone）' : 'alpha が z 軸まわり'}の記録を見分け、正しく向きを求める`, () => {
+      const { samples, truth } = simulate(pitched(10), { duration: STILL + 4, rate, axes });
+      expect(detectRotationAxes(samples)).toBe(axes);
+      expect(maxError(samples, truth)).toBeLessThan(2);
+    });
+  }
+
+  it('ほとんど動いていない記録では iPhone の割り当てにする', () => {
+    const { samples } = simulate(pitched(10), { duration: 2 });
+    expect(detectRotationAxes(samples)).toBe('alphaX');
   });
 });

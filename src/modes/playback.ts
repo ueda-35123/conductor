@@ -139,7 +139,7 @@ export function initPlayback(onBack: () => void) {
       stage.setSource(recordedSource(motion), color, referenceSpeed);
 
       $('pb-title').textContent = title;
-      const notes = ['スマホの向きから、お手本と同じ腕のモデルで動きを近似しています（振り幅は向きから決まる分だけ）。'];
+      const notes = ['スマホの向きから、お手本と同じ腕のモデルで動きを近似しています。動きの中心は、前後数秒の平均をお手本の図形の中心に合わせています（振り幅は向きから決まる分だけ）。'];
       if (motion.unreachableRatio > 0.05) {
         notes.push(`記録の ${Math.round(motion.unreachableRatio * 100)}% は腕のモデルで届かない向きだったため、近い姿勢で表示しています。`);
       }
