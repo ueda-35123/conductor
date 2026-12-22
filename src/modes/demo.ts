@@ -259,8 +259,8 @@ export function initDemoMode() {
   rebuild();
   requestAnimationFrame(frame);
 
-  // テスト・確認用に時刻を外から指定できるようにする
-  window.__conductor = {
+  // 開発サーバーで動かすときだけ、確認用（スクリーンショットなど）に時刻や設定を外から指定できるようにする
+  if (import.meta.env.DEV) window.__conductor = {
     seek: (t) => {
       state.time = t % motion.measureDuration;
     },

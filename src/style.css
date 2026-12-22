@@ -408,13 +408,6 @@ body {
   border-color: var(--motion-color);
 }
 
-.swatch {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  flex: none;
-}
-
 .slider {
   display: grid;
   gap: 2px;
@@ -510,10 +503,6 @@ body {
 .hardness-ticks button[aria-current='true'] {
   color: var(--text-primary);
   font-weight: 600;
-}
-
-.direction[hidden] {
-  display: none;
 }
 
 .play-button {

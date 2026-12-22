@@ -2,8 +2,6 @@
 export interface SegmentOption<T> {
   value: T;
   label: string;
-  /** 選択時の印の色（運動の色など） */
-  swatch?: string;
 }
 
 export function createSegmented<T>(
@@ -21,12 +19,6 @@ export function createSegmented<T>(
     const b = document.createElement('button');
     b.type = 'button';
     b.setAttribute('role', 'radio');
-    if (opt.swatch) {
-      const s = document.createElement('span');
-      s.className = 'swatch';
-      s.style.background = opt.swatch;
-      b.append(s);
-    }
     b.append(opt.label);
     b.addEventListener('click', () => {
       set(opt.value);
