@@ -67,6 +67,7 @@
           <div class="graph-body measure-graph"></div>
           <p class="measure-stats"></p>
         </div>
+        <button type="button" class="measure-view" hidden>この記録を 3D で見直す</button>
         <section class="recordings" aria-labelledby="recordings-title">
           <div class="recordings-head">
             <h2 id="recordings-title">保存した記録</h2>
@@ -75,6 +76,49 @@
           </div>
           <p class="recordings-empty">まだ記録がありません。計測が終わると自動で保存されます。</p>
           <ul class="recordings-list"></ul>
+        </section>
+      </main>
+
+      <!-- 記録の再生（計測タブの中の画面。お手本と同じ映像とシートの作り） -->
+      <main class="app playback" id="playback-mode" aria-label="記録の再生" hidden>
+        <section class="stage" id="pb-stage" aria-label="3D 表示">
+          <div class="view-cell" id="pb-view-conductor">
+            <span class="view-label">指揮者目線</span>
+          </div>
+          <div class="view-cell" id="pb-view-front">
+            <span class="view-label">正面（奏者目線）</span>
+          </div>
+          <div class="stage-top">
+            <span class="beat-indicator" id="pb-time" aria-live="off"></span>
+            <button type="button" class="stage-button" id="pb-back">一覧へ</button>
+          </div>
+          <div class="side-controls">
+            <button type="button" class="stage-button" id="pb-side-play"></button>
+            <button type="button" class="stage-button" id="pb-side-toggle" aria-controls="pb-sheet">操作</button>
+          </div>
+        </section>
+
+        <section class="panel sheet" id="pb-sheet" aria-label="再生の操作">
+          <div class="sheet-peek" id="pb-sheet-peek">
+            <button type="button" class="sheet-handle" id="pb-sheet-handle" aria-controls="pb-sheet-body">
+              <span class="sheet-grip" aria-hidden="true"></span>
+            </button>
+            <div class="sheet-bar">
+              <h1 id="pb-title"></h1>
+              <div class="sheet-bar-actions" id="pb-bar-actions"></div>
+            </div>
+          </div>
+          <div class="sheet-body" id="pb-sheet-body">
+            <p class="motion-desc" id="pb-desc"></p>
+            <div class="graph">
+              <div class="graph-head">
+                <!-- スマホを握って測るので、お手本の「こぶしの加速度」と同じ量 -->
+                <div class="graph-title">こぶし（スマホ）の加速度の大きさ（m/s²）</div>
+              </div>
+              <div class="graph-body" id="pb-graph"></div>
+            </div>
+            <div class="controls" id="pb-controls"></div>
+          </div>
         </section>
       </main>
     </div>

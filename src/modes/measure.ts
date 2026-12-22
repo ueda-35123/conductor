@@ -24,6 +24,7 @@ import {
   type StoredSummary,
 } from '../storage/recordingStore';
 import { TimeSeriesGraph } from '../ui/timeSeriesGraph';
+import { initPlayback } from './playback';
 import { createSegmented } from '../ui/controls';
 
 type Phase = 'unavailable' | 'permission' | 'ready' | 'countdown' | 'recording' | 'done';
@@ -33,6 +34,12 @@ const LIVE_WINDOW = 5;
 const COUNTDOWN = 3;
 /** 記録の上限（秒）。メモリを使いすぎないため */
 const MAX_DURATION = 120;
+
+/** 持ち方と始め方の案内（向きの推定は、画面が上・上端が前の持ち方と、始めに止まっていることが前提） */
+const READY_MESSAGE =
+  'スマホの画面を上に、上端を指揮棒の先の向きにして下半分を握ります。「開始」を押すと3秒後に高い音が鳴り、記録が始まります。音のあと一瞬止めてから振り始めてください。';
+const countdownMessage = (remaining: number) =>
+  `${remaining} 秒後に記録を始めます。基本の位置で構えてください。音のあと一瞬止めてから振り始めます。`;
 
 export function initMeasureMode(root: HTMLElement) {
   const $ = <T extends HTMLElement = HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
@@ -49,6 +56,27 @@ export function initMeasureMode(root: HTMLElement) {
   let countdownTimer: number | undefined;
   /** グラフに表示している保存済みの記録 */
   let shownId: number | null = null;
+  /** グラフに表示している記録（3D で見直すため） */
+  let shownRecording: Recording | null = null;
+  const viewButton = $<HTMLButtonElement>('.measure-view');
+
+  // 記録の再生画面。開いている間は計測の画面を隠す
+  let tabActive = false;
+  let playbackOpen = false;
+  const playback = initPlayback(() => {
+    playbackOpen = false;
+    applyVisibility();
+  });
+  function applyVisibility() {
+    root.hidden = !tabActive || playbackOpen;
+    playback.setActive(tabActive && playbackOpen);
+    if (tabActive && !playbackOpen) graph.draw();
+  }
+  function openPlayback(rec: Recording, title: string) {
+    playback.open(rec, title);
+    playbackOpen = true;
+    applyVisibility();
+  }
 
   createSegmented(
     $('.measure-duration'),
@@ -119,7 +147,9 @@ export function initMeasureMode(root: HTMLElement) {
       stopRecording(true);
       return;
     }
-    status.textContent = `記録中… ${elapsed.toFixed(1)} 秒`;
+    // 始めは構えた向きを測るので、止まっていてもらう
+    status.textContent =
+      elapsed < 0.5 ? '記録中…（一瞬止めてから振り始めてください）' : `記録中… ${elapsed.toFixed(1)} 秒`;
     rafId = requestAnimationFrame(liveLoop);
   }
 
@@ -127,10 +157,12 @@ export function initMeasureMode(root: HTMLElement) {
   function startRecording() {
     samples = [];
     shownId = null;
+    shownRecording = null;
+    viewButton.hidden = true;
     recordingStartedAt = performance.now();
     sensors.start((s) => samples.push(s));
     startCue();
-    setPhase('recording', '記録中…');
+    setPhase('recording', '記録中…（一瞬止めてから振り始めてください）');
     rafId = requestAnimationFrame(liveLoop);
   }
 
@@ -154,6 +186,8 @@ export function initMeasureMode(root: HTMLElement) {
 
   /** 記録の波形と統計をグラフに出す */
   function showRecording(rec: Recording) {
+    shownRecording = rec;
+    viewButton.hidden = false;
     samples = rec.samples;
     const start = samples.length ? samples[0].t : 0;
     const duration = samples.length ? samples[samples.length - 1].t - start : 0;
@@ -212,6 +246,7 @@ export function initMeasureMode(root: HTMLElement) {
     meta.className = 'recording-meta';
     meta.textContent = `${item.duration.toFixed(1)} 秒 ・ 最大 ${item.maxAccel.toFixed(1)} m/s²`;
     open.append(date, meta);
+    open.setAttribute('aria-label', `${date.textContent} の記録を 3D で再生`);
     open.addEventListener('click', () => void show(item));
 
     const exportButton = document.createElement('button');
@@ -236,9 +271,14 @@ export function initMeasureMode(root: HTMLElement) {
     shownId = item.id;
     showRecording(rec);
     if (phase === 'done') setPhase('ready');
-    status.textContent = `${formatDate(item.createdAt)} の記録を表示しています。波形を指でなぞると値を確認できます。`;
+    status.textContent = `${formatDate(item.createdAt)} の記録を表示しています。`;
     await refreshList();
+    openPlayback(rec, formatDate(item.createdAt));
   }
+
+  viewButton.addEventListener('click', () => {
+    if (shownRecording) openPlayback(shownRecording, formatDate(shownRecording.createdAt));
+  });
 
   async function exportItem(item: StoredSummary) {
     const rec = await loadRecording(item.id);
@@ -257,6 +297,8 @@ export function initMeasureMode(root: HTMLElement) {
     await deleteRecording(item.id);
     if (shownId === item.id) {
       shownId = null;
+      shownRecording = null;
+      viewButton.hidden = true;
       samples = [];
       showSamples([], 0, LIVE_WINDOW);
   void refreshList();
@@ -287,12 +329,12 @@ export function initMeasureMode(root: HTMLElement) {
     unlockAudio();
     void keepScreenOn(true);
     let remaining = COUNTDOWN;
-    setPhase('countdown', `${remaining} 秒後に記録を始めます。スマホを握って構えてください。`);
+    setPhase('countdown', countdownMessage(remaining));
     tickCue();
     countdownTimer = window.setInterval(() => {
       remaining--;
       if (remaining > 0) {
-        status.textContent = `${remaining} 秒後に記録を始めます。スマホを握って構えてください。`;
+        status.textContent = countdownMessage(remaining);
         tickCue();
       } else {
         window.clearInterval(countdownTimer);
@@ -305,7 +347,7 @@ export function initMeasureMode(root: HTMLElement) {
     switch (phase) {
       case 'permission': {
         const ok = await requestPermission().catch(() => false);
-        if (ok) setPhase('ready', '準備ができました。「開始」を押してください。');
+        if (ok) setPhase('ready', `準備ができました。${READY_MESSAGE}`);
         else setPhase('permission', 'センサーの利用が許可されませんでした。もう一度押して「許可」を選んでください。');
         break;
       }
@@ -333,15 +375,17 @@ export function initMeasureMode(root: HTMLElement) {
   } else if (needsPermission()) {
     setPhase('permission', 'まず「センサーを有効にする」を押して、動きと方向へのアクセスを許可してください。');
   } else {
-    setPhase('ready', 'スマホを指揮棒のように握って振ります。「開始」を押すと3秒後に高い音が鳴り、記録が始まります。');
+    setPhase('ready', READY_MESSAGE);
   }
   showSamples([], 0, LIVE_WINDOW);
   void refreshList();
 
   return {
     setActive(on: boolean) {
-      if (on) graph.draw();
-      else if (phase === 'recording') stopRecording(true);
+      tabActive = on;
+      applyVisibility();
+      if (on) return;
+      if (phase === 'recording') stopRecording(true);
       else if (phase === 'countdown') {
         window.clearInterval(countdownTimer);
         void keepScreenOn(false);

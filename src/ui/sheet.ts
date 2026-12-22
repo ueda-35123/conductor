@@ -7,7 +7,6 @@
  * 横向きの画面では、右から出し入れするサイドパネルになる（映像の右端は --sheet-visible-x）。
  * 横向きではスワイプは使わず、bindToggle で結び付けたボタンで開閉する。
  */
-const STORAGE_KEY = 'conductor.sheetOpen';
 /** これ以上動かしたらタップではなくドラッグとみなす（px） */
 const DRAG_THRESHOLD = 6;
 /** これより速く払ったら、位置に関係なくその向きに開閉する（px/ms） */
@@ -32,8 +31,10 @@ export class BottomSheet {
     private readonly body: HTMLElement,
     private readonly layout: HTMLElement,
     private readonly onChange: (open: boolean) => void,
+    /** 開閉の状態を覚えておく名前（画面ごとに分ける） */
+    private readonly storageKey = 'conductor.sheetOpen',
   ) {
-    this.open = readStored();
+    this.open = readStored(storageKey);
 
     peek.addEventListener('click', (e) => {
       if (this.suppressClick) {
@@ -53,7 +54,8 @@ export class BottomSheet {
     peek.addEventListener('pointercancel', () => this.cancelDrag());
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && this.open) this.setOpen(false);
+      // 隠れている画面のシートは閉じない
+      if (e.key === 'Escape' && this.open && !this.layout.closest('[hidden]')) this.setOpen(false);
     });
 
     // 帯の高さ（文字の大きさなどで変わる）と画面の向きが変わったら、映像の大きさを合わせ直す
@@ -81,7 +83,7 @@ export class BottomSheet {
     }
     this.open = open;
     try {
-      localStorage.setItem(STORAGE_KEY, String(open));
+      localStorage.setItem(this.storageKey, String(open));
     } catch {
       // 保存できない環境（プライベートブラウズなど）では引き継がない
     }
@@ -184,9 +186,9 @@ export class BottomSheet {
   }
 }
 
-function readStored(): boolean {
+function readStored(key: string): boolean {
   try {
-    return localStorage.getItem(STORAGE_KEY) === 'true';
+    return localStorage.getItem(key) === 'true';
   } catch {
     return false;
   }
