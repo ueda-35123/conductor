@@ -644,13 +644,81 @@ body {
   min-height: 1.5em;
 }
 
-.measure-export {
+/* 保存した記録の一覧 */
+.recordings {
+  display: grid;
+  gap: 8px;
+}
+
+.measure[data-phase='countdown'] .recordings,
+.measure[data-phase='recording'] .recordings {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.recordings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.recordings-head h2 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.recordings-empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.recordings-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.recording-item {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.recording-open {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  text-align: left;
+}
+
+.recording-open .recording-date {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.recording-open .recording-meta {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.recording-open[aria-current='true'] {
+  border-color: var(--text-primary);
+}
+
+.recordings button {
   min-height: 44px;
+  padding: 6px 10px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface-1);
   color: var(--text-primary);
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
   cursor: pointer;
 }

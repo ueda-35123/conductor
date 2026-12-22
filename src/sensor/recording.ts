@@ -55,3 +55,64 @@ export function summarize(samples: SensorSample[]) {
   for (const s of samples) maxAccel = Math.max(maxAccel, magnitude(s.acc));
   return { duration, rateHz: (samples.length - 1) / Math.max(duration, 1e-9), maxAccel };
 }
+
+/** 一覧に出す、記録の要約 */
+export interface RecordingSummary {
+  createdAt: string;
+  /** 記録の長さ（秒） */
+  duration: number;
+  sampleCount: number;
+  rateHz: number;
+  maxAccel: number;
+}
+
+export function summarizeRecording(rec: Recording): RecordingSummary {
+  const { duration, rateHz, maxAccel } = summarize(rec.samples);
+  return { createdAt: rec.createdAt, duration, sampleCount: rec.samples.length, rateHz, maxAccel };
+}
+
+/** 書き出すファイルの名前（日時から作る。ファイル名に使えない記号は置き換える） */
+export function recordingFileName(rec: Recording): string {
+  return `conductor-${rec.createdAt.replace(/[:.]/g, '-')}.json`;
+}
+
+const isVec3 = (v: unknown): v is [number, number, number] =>
+  Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number' && Number.isFinite(x));
+
+/**
+ * 書き出した JSON から記録を読み込む。形が違えば、理由を書いたエラーを投げる。
+ */
+export function parseRecording(text: string): Recording {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error('JSON として読めません。');
+  }
+  const r = data as Partial<Recording> | null;
+  if (!r || typeof r !== 'object') throw new Error('記録の形式ではありません。');
+  if (r.version !== 1) throw new Error('対応していない形式の版です。');
+  if (typeof r.createdAt !== 'string' || Number.isNaN(Date.parse(r.createdAt))) {
+    throw new Error('記録の日時がありません。');
+  }
+  if (!Array.isArray(r.samples) || r.samples.length < 2) throw new Error('センサーの値がありません。');
+  r.samples.forEach((s, i) => {
+    const ok =
+      s &&
+      typeof s.t === 'number' &&
+      Number.isFinite(s.t) &&
+      isVec3(s.acc) &&
+      isVec3(s.accG) &&
+      isVec3(s.rot) &&
+      (s.ori === null || isVec3(s.ori));
+    if (!ok) throw new Error(`${i + 1} 番目のセンサーの値の形が正しくありません。`);
+    if (i > 0 && s.t < r.samples![i - 1].t) throw new Error('時刻が順に並んでいません。');
+  });
+  return {
+    version: 1,
+    createdAt: r.createdAt,
+    userAgent: typeof r.userAgent === 'string' ? r.userAgent : '',
+    intervalMs: typeof r.intervalMs === 'number' ? r.intervalMs : null,
+    samples: r.samples,
+  };
+}

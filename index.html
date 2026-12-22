@@ -67,7 +67,15 @@
           <div class="graph-body measure-graph"></div>
           <p class="measure-stats"></p>
         </div>
-        <button type="button" class="measure-export" hidden>データを書き出す（JSON・開発用）</button>
+        <section class="recordings" aria-labelledby="recordings-title">
+          <div class="recordings-head">
+            <h2 id="recordings-title">保存した記録</h2>
+            <button type="button" class="recordings-import">JSON を読み込む</button>
+            <input type="file" class="recordings-file" accept="application/json,.json" hidden />
+          </div>
+          <p class="recordings-empty">まだ記録がありません。計測が終わると自動で保存されます。</p>
+          <ul class="recordings-list"></ul>
+        </section>
       </main>
     </div>
     <script type="module" src="/src/main.ts"></script>

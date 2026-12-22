@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { GravityFilter, magnitude, summarize, type SensorSample } from '../src/sensor/recording';
+import {
+  GravityFilter,
+  magnitude,
+  parseRecording,
+  recordingFileName,
+  summarize,
+  summarizeRecording,
+  type SensorSample,
+} from '../src/sensor/recording';
 
 const sample = (t: number, acc: [number, number, number]): SensorSample => ({
   t,
@@ -41,5 +49,39 @@ describe('summarize', () => {
 
   it('サンプルが足りなければ 0 を返す', () => {
     expect(summarize([])).toEqual({ duration: 0, rateHz: 0, maxAccel: 0 });
+  });
+});
+
+describe('記録の読み込み・要約', () => {
+  const rec = {
+    version: 1 as const,
+    createdAt: '2026-12-22T01:23:45.678Z',
+    userAgent: 'test',
+    intervalMs: 16,
+    samples: [sample(0, [0, 0, 0]), sample(0.5, [3, 4, 0]), sample(1, [0, 1, 0])],
+  };
+
+  it('書き出した JSON をそのまま読み込める', () => {
+    expect(parseRecording(JSON.stringify(rec))).toEqual(rec);
+  });
+
+  it('形が違う JSON は理由つきで断る', () => {
+    expect(() => parseRecording('{')).toThrow('JSON');
+    expect(() => parseRecording(JSON.stringify({ ...rec, version: 2 }))).toThrow('版');
+    expect(() => parseRecording(JSON.stringify({ ...rec, samples: [] }))).toThrow('センサー');
+    const broken = { ...rec, samples: [rec.samples[0], { ...rec.samples[1], acc: [1, 2] }] };
+    expect(() => parseRecording(JSON.stringify(broken))).toThrow('2 番目');
+    const unordered = { ...rec, samples: [rec.samples[1], rec.samples[0]] };
+    expect(() => parseRecording(JSON.stringify(unordered))).toThrow('順');
+  });
+
+  it('要約には長さ・点数・最大加速度が入る', () => {
+    const s = summarizeRecording(rec);
+    expect(s).toMatchObject({ createdAt: rec.createdAt, duration: 1, sampleCount: 3, maxAccel: 5 });
+    expect(s.rateHz).toBeCloseTo(2);
+  });
+
+  it('ファイル名に「:」「.」を含めない', () => {
+    expect(recordingFileName(rec)).toBe('conductor-2026-12-22T01-23-45-678Z.json');
   });
 });

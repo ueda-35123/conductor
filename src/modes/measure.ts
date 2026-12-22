@@ -1,5 +1,5 @@
 /**
- * 計測モード: スマホのセンサーで加速度を記録し、波形を表示する。
+ * 計測モード: スマホのセンサーで加速度を記録し、波形を表示する。記録は端末内に保存し、一覧から選んで見直す。
  */
 import {
   DeviceSensors,
@@ -8,7 +8,21 @@ import {
   sensorAvailability,
 } from '../sensor/deviceSensors';
 import { keepScreenOn, startCue, stopCue, tickCue, unlockAudio } from '../sensor/cues';
-import { magnitude, summarize, type Recording, type SensorSample } from '../sensor/recording';
+import {
+  magnitude,
+  parseRecording,
+  recordingFileName,
+  summarize,
+  type Recording,
+  type SensorSample,
+} from '../sensor/recording';
+import {
+  deleteRecording,
+  listRecordings,
+  loadRecording,
+  saveRecording,
+  type StoredSummary,
+} from '../storage/recordingStore';
 import { TimeSeriesGraph } from '../ui/timeSeriesGraph';
 import { createSegmented } from '../ui/controls';
 
@@ -25,7 +39,6 @@ export function initMeasureMode(root: HTMLElement) {
   const status = $('.measure-status');
   const mainButton = $<HTMLButtonElement>('.measure-main-button');
   const stats = $('.measure-stats');
-  const exportButton = $<HTMLButtonElement>('.measure-export');
   const graph = new TimeSeriesGraph($('.measure-graph'));
   const color = getComputedStyle(document.documentElement).getPropertyValue('--measure-color').trim();
 
@@ -34,7 +47,8 @@ export function initMeasureMode(root: HTMLElement) {
   let samples: SensorSample[] = [];
   let autoStopSec: number | null = 15;
   let countdownTimer: number | undefined;
-  let lastRecording: Recording | null = null;
+  /** グラフに表示している保存済みの記録 */
+  let shownId: number | null = null;
 
   createSegmented(
     $('.measure-duration'),
@@ -63,7 +77,6 @@ export function initMeasureMode(root: HTMLElement) {
     };
     mainButton.textContent = labels[next];
     mainButton.disabled = next === 'unavailable';
-    exportButton.hidden = next !== 'done';
     if (message !== undefined) status.textContent = message;
   }
 
@@ -113,6 +126,7 @@ export function initMeasureMode(root: HTMLElement) {
   let recordingStartedAt = 0;
   function startRecording() {
     samples = [];
+    shownId = null;
     recordingStartedAt = performance.now();
     sensors.start((s) => samples.push(s));
     startCue();
@@ -126,18 +140,148 @@ export function initMeasureMode(root: HTMLElement) {
     void keepScreenOn(false);
     if (!finished) return;
     stopCue();
-    lastRecording = {
+    const recording: Recording = {
       version: 1,
       createdAt: new Date().toISOString(),
       userAgent: navigator.userAgent,
       intervalMs: sensors.intervalMs,
       samples,
     };
-    const duration = samples.length ? samples[samples.length - 1].t : 0;
-    showSamples(samples, 0, Math.max(duration, 1));
-    updateStats();
+    showRecording(recording);
     setPhase('done', '記録が終わりました。波形を指でなぞると値を確認できます。');
+    void store(recording, '記録が終わり、端末に保存しました。波形を指でなぞると値を確認できます。');
   }
+
+  /** 記録の波形と統計をグラフに出す */
+  function showRecording(rec: Recording) {
+    samples = rec.samples;
+    const start = samples.length ? samples[0].t : 0;
+    const duration = samples.length ? samples[samples.length - 1].t - start : 0;
+    showSamples(samples, start, Math.max(duration, 1));
+    updateStats();
+  }
+
+  /** 記録を保存して一覧に加え、表示中にする */
+  async function store(rec: Recording, message: string) {
+    try {
+      const saved = await saveRecording(rec);
+      shownId = saved.id;
+      status.textContent = message;
+    } catch {
+      status.textContent = '記録を端末に保存できませんでした（空き容量やブラウザの設定を確かめてください）。';
+    }
+    await refreshList();
+  }
+
+  // ---- 保存した記録の一覧 ----
+  const list = $('.recordings-list');
+  const empty = $('.recordings-empty');
+  const fileInput = $<HTMLInputElement>('.recordings-file');
+
+  const formatDate = (iso: string) => {
+    const d = new Date(iso);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+
+  async function refreshList() {
+    let items: StoredSummary[];
+    try {
+      items = await listRecordings();
+    } catch {
+      empty.hidden = false;
+      empty.textContent = 'このブラウザでは記録を保存できません。';
+      list.replaceChildren();
+      return;
+    }
+    empty.hidden = items.length > 0;
+    list.replaceChildren(...items.map(renderItem));
+  }
+
+  function renderItem(item: StoredSummary): HTMLLIElement {
+    const li = document.createElement('li');
+    li.className = 'recording-item';
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'recording-open';
+    open.setAttribute('aria-current', String(item.id === shownId));
+    const date = document.createElement('span');
+    date.className = 'recording-date';
+    date.textContent = formatDate(item.createdAt);
+    const meta = document.createElement('span');
+    meta.className = 'recording-meta';
+    meta.textContent = `${item.duration.toFixed(1)} 秒 ・ 最大 ${item.maxAccel.toFixed(1)} m/s²`;
+    open.append(date, meta);
+    open.addEventListener('click', () => void show(item));
+
+    const exportButton = document.createElement('button');
+    exportButton.type = 'button';
+    exportButton.textContent = '書き出す';
+    exportButton.setAttribute('aria-label', `${date.textContent} の記録を JSON で書き出す`);
+    exportButton.addEventListener('click', () => void exportItem(item));
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = '削除';
+    remove.setAttribute('aria-label', `${date.textContent} の記録を削除`);
+    remove.addEventListener('click', () => void removeItem(item, date.textContent!));
+
+    li.append(open, exportButton, remove);
+    return li;
+  }
+
+  async function show(item: StoredSummary) {
+    const rec = await loadRecording(item.id);
+    if (!rec) return;
+    shownId = item.id;
+    showRecording(rec);
+    if (phase === 'done') setPhase('ready');
+    status.textContent = `${formatDate(item.createdAt)} の記録を表示しています。波形を指でなぞると値を確認できます。`;
+    await refreshList();
+  }
+
+  async function exportItem(item: StoredSummary) {
+    const rec = await loadRecording(item.id);
+    if (!rec) return;
+    const blob = new Blob([JSON.stringify(rec)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = recordingFileName(rec);
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function removeItem(item: StoredSummary, label: string) {
+    if (!window.confirm(`${label} の記録を削除しますか？元に戻せません。`)) return;
+    await deleteRecording(item.id);
+    if (shownId === item.id) {
+      shownId = null;
+      samples = [];
+      showSamples([], 0, LIVE_WINDOW);
+  void refreshList();
+      updateStats();
+    }
+    await refreshList();
+  }
+
+  // 書き出した記録を読み込む（PC で実機の記録を確かめるため）
+  $('.recordings-import').addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = '';
+    if (!file) return;
+    let rec: Recording;
+    try {
+      rec = parseRecording(await file.text());
+    } catch (e) {
+      status.textContent = `読み込めませんでした：${(e as Error).message}`;
+      return;
+    }
+    showRecording(rec);
+    if (phase === 'done') setPhase('ready');
+    await store(rec, `${formatDate(rec.createdAt)} の記録を読み込み、端末に保存しました。`);
+  });
 
   function startCountdown() {
     unlockAudio();
@@ -180,17 +324,6 @@ export function initMeasureMode(root: HTMLElement) {
     }
   });
 
-  exportButton.addEventListener('click', () => {
-    if (!lastRecording) return;
-    const blob = new Blob([JSON.stringify(lastRecording)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `conductor-${lastRecording.createdAt.replace(/[:.]/g, '-')}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  });
-
   // 初期状態
   const availability = sensorAvailability();
   if (availability === 'insecure') {
@@ -203,6 +336,7 @@ export function initMeasureMode(root: HTMLElement) {
     setPhase('ready', 'スマホを指揮棒のように握って振ります。「開始」を押すと3秒後に高い音が鳴り、記録が始まります。');
   }
   showSamples([], 0, LIVE_WINDOW);
+  void refreshList();
 
   return {
     setActive(on: boolean) {
