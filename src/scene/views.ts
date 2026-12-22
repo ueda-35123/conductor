@@ -62,15 +62,40 @@ function makeNumberSprite(text: string): THREE.Sprite {
   return sprite;
 }
 
+/**
+ * 1小節分の棒の先の位置と速さの表を作る。刻みは軌跡の点の間隔（1拍 ÷ 点の間の数）で、小節をちょうど割り切る。
+ * 速さは前後の位置の差から求める（小節の終わりは始めにつながる）。
+ */
+function buildTipTable(motion: ConductingMotion) {
+  const perBeat = Math.round((TRAIL_POINTS - 1) / TRAIL_BEATS);
+  const step = motion.beatDuration / perBeat;
+  const n = perBeat * motion.settings.beats;
+  const positions = new Float64Array(n * 3);
+  for (let i = 0; i < n; i++) positions.set(tipOf(motion.positionAt(i * step)), i * 3);
+  const speeds = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = ((i - 1 + n) % n) * 3;
+    const b = ((i + 1) % n) * 3;
+    speeds[i] =
+      Math.hypot(positions[b] - positions[a], positions[b + 1] - positions[a + 1], positions[b + 2] - positions[a + 2]) /
+      (2 * step);
+  }
+  return { step, positions, speeds };
+}
+
 export class StageView {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly figure = new ConductorFigure();
   private readonly views: ViewDef[];
   private readonly trail = new SpeedTrail(TRAIL_POINTS);
-  /** 1小節の中の最高速度（太さの基準） */
   /** 軌跡が最も太くなる速さ（m/s）。全運動で共通の基準 */
   private referenceSpeed = 1;
+  /**
+   * 1小節分の棒の先の位置（x, y, z の順）と速さの表。刻みは軌跡の点の間隔と同じ。
+   * 腕の計算は重いので、運動を設定したときに一度だけ求め、毎フレームは補間するだけにする
+   */
+  private tipTable = { step: 1, positions: new Float64Array(0), speeds: new Float64Array(0) };
   private readonly outline: Line2;
   private readonly outlineMaterial: LineMaterial;
   private readonly markers = new THREE.Group();
@@ -144,6 +169,7 @@ export class StageView {
     this.motion = motion;
     this.color.set(color);
     this.referenceSpeed = Math.max(referenceSpeed, 1e-6);
+    this.tipTable = buildTipTable(motion);
 
     // 図形・打点・軌跡は、腕の姿勢から求めた棒の先の実際の位置で描く
     // （正面から見た形は図形と一致し、奥行きは腕の動きで変わる）
@@ -189,17 +215,27 @@ export class StageView {
     if (!motion) return;
     this.figure.setPose(solveArm(motion.positionAt(t)));
 
-    // 直前の短い時間だけ尾として残す。尾の長さと太さで速さを表す（太さは原典の図解と同じ）
-    const span = motion.beatDuration * TRAIL_BEATS;
-    const dt = span / (TRAIL_POINTS - 1);
+    // 直前の1拍分を尾として残す。尾の長さと太さで速さを表す（太さは原典の図解と同じ）
+    const { step, positions, speeds } = this.tipTable;
+    const n = speeds.length;
+    const f = t / step;
+    const base = Math.floor(f);
+    const frac = f - base;
+    const at = (i: number) => ((i % n) + n) % n;
+    const lerp = (a: number, b: number) => a + (b - a) * frac;
     const pts: Vec3[] = [];
-    for (let k = TRAIL_POINTS - 1; k >= 0; k--) pts.push(tipOf(motion.positionAt(t - k * dt)));
-    const radii = pts.map((_, i) => {
-      const q = pts[Math.max(i - 1, 0)];
-      const r = pts[Math.min(i + 1, pts.length - 1)];
-      const v = Math.hypot(r[0] - q[0], r[1] - q[1], r[2] - q[2]) / ((Math.min(i + 1, pts.length - 1) - Math.max(i - 1, 0)) * dt);
-      return TRAIL_RADIUS_MIN + (TRAIL_RADIUS_MAX - TRAIL_RADIUS_MIN) * Math.min(v / this.referenceSpeed, 1);
-    });
+    const radii: number[] = [];
+    for (let k = TRAIL_POINTS - 1; k >= 0; k--) {
+      const i = at(base - k);
+      const j = at(base - k + 1);
+      pts.push([
+        lerp(positions[3 * i], positions[3 * j]),
+        lerp(positions[3 * i + 1], positions[3 * j + 1]),
+        lerp(positions[3 * i + 2], positions[3 * j + 2]),
+      ]);
+      const v = lerp(speeds[i], speeds[j]);
+      radii.push(TRAIL_RADIUS_MIN + (TRAIL_RADIUS_MAX - TRAIL_RADIUS_MIN) * Math.min(v / this.referenceSpeed, 1));
+    }
     // 今の位置は不透明、古いほど透明にして、尾の端で消す
     const alphas = pts.map((_, i) => (i / (pts.length - 1)) ** 1.5);
     this.trail.update(pts, radii, this.color, alphas);
