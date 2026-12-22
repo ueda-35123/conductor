@@ -139,3 +139,51 @@ export function createNumberSlider(
   wrap.append(head, range);
   container.append(wrap);
 }
+
+/**
+ * 0〜1 の値を無段階に選ぶスライダーと、名前の付いた目盛り（押すとその位置へ移る）。
+ * steps はスライダーの細かさで、目盛りの位置がちょうど止まれる値にする。
+ */
+export function createScaleSlider(
+  container: HTMLElement,
+  label: string,
+  steps: number,
+  ticks: { position: number; html: string }[],
+  onInput: (value: number) => void,
+) {
+  const wrap = document.createElement('div');
+  wrap.className = 'hardness';
+  const head = document.createElement('span');
+  head.className = 'slider-head';
+  head.textContent = label;
+  const range = document.createElement('input');
+  range.type = 'range';
+  range.min = '0';
+  range.max = String(steps);
+  range.step = '1';
+  range.setAttribute('aria-label', label);
+  range.addEventListener('input', () => onInput(Number(range.value) / steps));
+
+  const tickRow = document.createElement('div');
+  tickRow.className = 'hardness-ticks';
+  const buttons = ticks.map((t) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.style.left = `${t.position * 100}%`;
+    b.innerHTML = t.html;
+    b.addEventListener('click', () => onInput(t.position));
+    tickRow.append(b);
+    return b;
+  });
+  wrap.append(head, range, tickRow);
+  container.append(wrap);
+
+  return {
+    /** 値と、読み上げ用の値の説明、強調する目盛りの番号を表示に反映する */
+    set(value: number, valueText: string, currentTick: number) {
+      range.value = String(Math.round(value * steps));
+      range.setAttribute('aria-valuetext', valueText);
+      buttons.forEach((b, i) => b.setAttribute('aria-current', String(i === currentTick)));
+    },
+  };
+}

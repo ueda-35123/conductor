@@ -9,16 +9,18 @@ import {
 import { sampleFistAcceleration } from '../model/fistMotion';
 import { ConductingMotion, type MotionSettings } from '../model/trajectory';
 import { StageView } from '../scene/views';
+import type { Series } from '../model/periodicSignal';
 import { TimeSeriesGraph } from '../ui/timeSeriesGraph';
-import { createNumberSlider, createSegmented, createToggles } from '../ui/controls';
+import { createNumberSlider, createScaleSlider, createSegmented, createToggles } from '../ui/controls';
 import { BottomSheet } from '../ui/sheet';
 
 const MOTIONS: MotionName[] = ['heikin', 'softShakui', 'hardShakui', 'tataki'];
 
 type GraphKind = 'speed' | 'fistAccel';
-const GRAPH_KINDS: Record<GraphKind, { label: string; title: string; unit: string }> = {
-  speed: { label: '速さ', title: '指揮棒の先の速さ（m/s）', unit: 'm/s' },
-  fistAccel: { label: '加速度', title: 'こぶしの加速度の大きさ（m/s²）', unit: 'm/s²' },
+/** グラフに出せる量。速さは軌跡の太さの基準にも使う。加速度はスマホの計測と同じ量 */
+const GRAPH_KINDS: Record<GraphKind, { label: string; title: string; unit: string; sample: (m: ConductingMotion) => Series }> = {
+  speed: { label: '速さ', title: '指揮棒の先の速さ（m/s）', unit: 'm/s', sample: (m) => m.sampleSpeed() },
+  fistAccel: { label: '加速度', title: 'こぶしの加速度の大きさ（m/s²）', unit: 'm/s²', sample: (m) => sampleFistAcceleration(m) },
 };
 /** スライダーの細かさ（目盛りの名前の位置 1/3, 2/3 にぴったり止まるよう 3 の倍数） */
 const HARDNESS_STEPS = 60;
@@ -63,10 +65,21 @@ export function initDemoMode() {
     vertical2: state.vertical2,
   });
   let motion = new ConductingMotion(settings());
-  /** 速さの基準（拍子・テンポごとの叩きの最高速度） */
-  const referenceSpeedCache = new Map<string, number>();
-  /** こぶしの加速度の縦軸の基準（拍子・テンポごとの叩きの最大値） */
-  const referenceFistAccelCache = new Map<string, number>();
+
+  /**
+   * 量の基準：同じ拍子・テンポの叩きでの最大値。
+   * グラフの縦軸と軌跡の太さを、硬さを変えても同じ目盛りで比べられるようにするため
+   */
+  const referenceCache = new Map<string, number>();
+  const reference = (kind: GraphKind) => {
+    const key = `${kind}/${state.beats}/${state.tempo}/${state.vertical2}`;
+    let v = referenceCache.get(key);
+    if (v === undefined) {
+      v = Math.max(...GRAPH_KINDS[kind].sample(new ConductingMotion({ ...settings(), hardness: 1 })).value);
+      referenceCache.set(key, v);
+    }
+    return v;
+  };
 
   function rebuild() {
     // 硬さやテンポを変えても、小節の中の同じ位置から続ける
@@ -74,61 +87,34 @@ export function initDemoMode() {
     motion = new ConductingMotion(settings());
     state.time = fraction * motion.measureDuration;
 
-    // 同じ拍子・テンポの叩きの最高速度を基準にする。
-    // グラフの縦軸と軌跡の太さを、硬さを変えても同じ目盛りで比べられるようにするため
-    const key = `${state.beats}/${state.tempo}/${state.vertical2}`;
-    let referenceSpeed = referenceSpeedCache.get(key);
-    if (referenceSpeed === undefined) {
-      referenceSpeed = Math.max(...new ConductingMotion({ ...settings(), hardness: 1 }).sampleSpeed().value);
-      referenceSpeedCache.set(key, referenceSpeed);
-    }
-
-    stage.setMotion(motion, color, referenceSpeed);
+    stage.setMotion(motion, color, reference('speed'));
     const name = nearestMotion(state.hardness);
     const exact = Math.abs(MOTION_POSITIONS[name] - state.hardness) < 1e-6;
     const label = exact ? MOTION_LABELS[name] : `${MOTION_LABELS[name]}に近い運動`;
-    updateGraph(label, key, referenceSpeed);
+    updateGraph(label);
 
     const direction = state.beats === 2 ? (state.vertical2 ? '・上下' : '・横') : '';
     $('motion-title').textContent = `${label}（${state.beats}拍子${direction}）`;
     $('motion-desc').textContent = MOTION_DESCRIPTIONS[name];
 
-    ticks.forEach((b, i) => b.setAttribute('aria-current', String(MOTIONS[i] === name)));
-    hardnessInput.value = String(Math.round(state.hardness * HARDNESS_STEPS));
-    hardnessInput.setAttribute('aria-valuetext', label);
+    hardnessSlider.set(state.hardness, label, MOTIONS.indexOf(name));
     directionRow.hidden = !(state.beats === 2 && state.hardness === 1);
     directionControl.set(state.vertical2);
     beatsControl.set(state.beats);
   }
 
   /** グラフを、選んでいる量（速さ／こぶしの加速度）で描き直す */
-  function updateGraph(label: string, key: string, referenceSpeed: number) {
-    const info = GRAPH_KINDS[state.graphKind];
-    $('graph-title').textContent = info.title;
-    graph.setUnit(info.unit);
-    if (state.graphKind === 'speed') {
-      const s = motion.sampleSpeed();
-      graph.setData(
-        { time: s.time, value: s.value, duration: motion.measureDuration, marks: motion.ictusTimes() },
-        color,
-        `${label}・${state.beats}拍子の${info.title}`,
-      );
-      graph.setYMax(referenceSpeed);
-      return;
-    }
-    // 硬さを変えても見比べられるよう、縦軸は同じ拍子・テンポの叩きの最大値にそろえる
-    let reference = referenceFistAccelCache.get(key);
-    if (reference === undefined) {
-      reference = Math.max(...sampleFistAcceleration(new ConductingMotion({ ...settings(), hardness: 1 })).value);
-      referenceFistAccelCache.set(key, reference);
-    }
-    const f = sampleFistAcceleration(motion);
+  function updateGraph(label: string) {
+    const kind = GRAPH_KINDS[state.graphKind];
+    $('graph-title').textContent = kind.title;
+    graph.setUnit(kind.unit);
+    const s = kind.sample(motion);
     graph.setData(
-      { time: f.time, value: f.value, duration: motion.measureDuration, marks: motion.ictusTimes() },
+      { time: s.time, value: s.value, duration: motion.measureDuration, marks: motion.ictusTimes() },
       color,
-      `${label}・${state.beats}拍子の${info.title}`,
+      `${label}・${state.beats}拍子の${kind.title}`,
     );
-    graph.setYMax(reference);
+    graph.setYMax(reference(state.graphKind));
   }
 
   // グラフに出す量の切り替え
@@ -153,38 +139,19 @@ export function initDemoMode() {
   };
 
   // 硬さ：平均運動 → 柔らかいしゃくい → 硬いしゃくい → 叩き を無段階に変える
-  const hardnessWrap = document.createElement('div');
-  hardnessWrap.className = 'hardness';
-  const hardnessHead = document.createElement('span');
-  hardnessHead.className = 'slider-head';
-  hardnessHead.textContent = '運動の硬さ';
-  const hardnessInput = document.createElement('input');
-  hardnessInput.type = 'range';
-  hardnessInput.min = '0';
-  hardnessInput.max = String(HARDNESS_STEPS);
-  hardnessInput.step = '1';
-  hardnessInput.setAttribute('aria-label', '運動の硬さ');
-  const setHardness = (h: number) => {
-    state.hardness = h;
-    // 上下の2拍子は叩きでしかできないので、硬さを変えたら横の運動に戻す
-    if (h !== 1) state.vertical2 = false;
-    rebuild();
-  };
-  hardnessInput.addEventListener('input', () => setHardness(Number(hardnessInput.value) / HARDNESS_STEPS));
-  const tickRow = document.createElement('div');
-  tickRow.className = 'hardness-ticks';
-  const ticks = MOTIONS.map((m) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.style.left = `${MOTION_POSITIONS[m] * 100}%`;
+  const hardnessSlider = createScaleSlider(
+    row(),
+    '運動の硬さ',
+    HARDNESS_STEPS,
     // 「柔らかいしゃくい」などは2行にして幅を抑える
-    b.innerHTML = MOTION_LABELS[m].replace('しゃくい', '<br>しゃくい');
-    b.addEventListener('click', () => setHardness(MOTION_POSITIONS[m]));
-    tickRow.append(b);
-    return b;
-  });
-  hardnessWrap.append(hardnessHead, hardnessInput, tickRow);
-  row().append(hardnessWrap);
+    MOTIONS.map((m) => ({ position: MOTION_POSITIONS[m], html: MOTION_LABELS[m].replace('しゃくい', '<br>しゃくい') })),
+    (h) => {
+      state.hardness = h;
+      // 上下の2拍子は叩きでしかできないので、硬さを変えたら横の運動に戻す
+      if (h !== 1) state.vertical2 = false;
+      rebuild();
+    },
+  );
 
   const beatsControl = createSegmented(
     row(),
