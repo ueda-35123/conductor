@@ -35,11 +35,10 @@ const COUNTDOWN = 3;
 /** 記録の上限（秒）。メモリを使いすぎないため */
 const MAX_DURATION = 120;
 
-/** 持ち方と始め方の案内（向きの推定は、画面が上・上端が前の持ち方と、始めに止まっていることが前提） */
-const READY_MESSAGE =
-  'スマホの画面を上に、上端を指揮棒の先の向きにして下半分を握ります。「開始」を押すと3秒後に高い音が鳴り、記録が始まります。音のあと一瞬止めてから振り始めてください。';
+/** 持ち方は図（index.html の .measure-guide）で常に示すので、案内文は状態だけを伝える */
+const READY_MESSAGE = '「開始」を押すと3秒後に高い音が鳴り、記録が始まります。';
 const countdownMessage = (remaining: number) =>
-  `${remaining} 秒後に記録を始めます。基本の位置で構えてください。音のあと一瞬止めてから振り始めます。`;
+  `${remaining} 秒後に記録を始めます。画面を上、上端を前にして、基本の位置で構えてください。`;
 
 export function initMeasureMode(root: HTMLElement) {
   const $ = <T extends HTMLElement = HTMLElement>(sel: string) => root.querySelector<T>(sel)!;

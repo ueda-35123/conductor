@@ -56,6 +56,33 @@
 
       <main class="measure" id="measure-mode" role="tabpanel" aria-labelledby="tab-measure" hidden>
         <p class="measure-status" aria-live="polite"></p>
+        <!-- 持ち方（向きの推定は、画面が上・上端が前の持ち方と、始めに止まっていることが前提） -->
+        <figure class="measure-guide">
+          <svg viewBox="0 0 200 100" role="img" aria-labelledby="guide-svg-title">
+            <title id="guide-svg-title">横から見た持ち方：前腕の先でスマホの下半分を握り、画面を上、上端を前に向ける</title>
+            <g transform="rotate(-8 100 60)">
+              <!-- 前腕（袖） -->
+              <rect x="-10" y="50" width="56" height="28" rx="10" fill="#3a4256" />
+              <!-- スマホ（上の白い線が画面、下の出っ張りがカメラ） -->
+              <rect x="50" y="52" width="146" height="13" rx="3" fill="#2a2a2a" stroke="#9c9c9c" stroke-width="1.5" />
+              <line x1="56" y1="52.5" x2="190" y2="52.5" stroke="#efefef" stroke-width="3.5" stroke-linecap="round" />
+              <rect x="174" y="65" width="12" height="3.5" rx="1" fill="#9c9c9c" />
+              <!-- こぶし（下半分を握る）と親指 -->
+              <rect x="40" y="46" width="66" height="30" rx="13" fill="#d9b99b" />
+              <ellipse cx="96" cy="48" rx="11" ry="4.5" fill="#c9a688" />
+              <!-- 画面の向き（上） -->
+              <path d="M150 50 v-26 m-5 6 l5 -6 l5 6" stroke="currentColor" stroke-width="1.8" fill="none" />
+              <text x="158" y="32" fill="currentColor" font-size="15">画面</text>
+            </g>
+            <!-- 前の向き -->
+            <text x="96" y="97" fill="currentColor" font-size="15">前</text>
+            <path d="M116 92 h56 m-7 -6 l7 6 l-7 6" stroke="currentColor" stroke-width="1.8" fill="none" />
+          </svg>
+          <figcaption>
+            <span>画面を上、上端（カメラ側）を前に向けて、下半分を握る</span>
+            <span>音が鳴ったら一瞬止めてから振り始める</span>
+          </figcaption>
+        </figure>
         <div class="measure-setting">
           <span class="measure-setting-label">記録時間</span>
           <div class="measure-duration"></div>
