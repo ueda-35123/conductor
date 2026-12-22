@@ -11,6 +11,7 @@
  */
 import { isAlwaysSharp, skeletonAt, type TimeSignature, type Vec2 } from './beatPatterns';
 import { accelerationZone, cornerSharpness, sharpPointEasing } from './hardness';
+import { accelerationSeries, samplePath, speedSeries, type PeriodicPath, type Series } from './periodicSignal';
 
 export type Vec3 = [number, number, number];
 
@@ -165,22 +166,12 @@ interface Beat {
   pace: number;
 }
 
-export interface MotionSamples {
-  /** サンプリング周波数（Hz） */
-  rate: number;
-  time: Float64Array;
-  speed: Float64Array;
-  /** 加速度の大きさ（m/s²） */
-  accel: Float64Array;
-  /** 各拍の打点の時刻（秒） */
-  ictusTimes: number[];
-}
-
 export class ConductingMotion {
   readonly settings: MotionSettings;
   readonly beatDuration: number;
   readonly measureDuration: number;
   private readonly beats: Beat[];
+  private cachedPath: PeriodicPath | undefined;
 
   constructor(settings: MotionSettings) {
     this.settings = settings;
@@ -264,64 +255,27 @@ export class ConductingMotion {
     return this.beats.map((b) => b.out.points[0]);
   }
 
+  /** 各拍の打点の時刻（秒） */
+  ictusTimes(): number[] {
+    return Array.from({ length: this.settings.beats }, (_, i) => i * this.beatDuration);
+  }
+
+  /** 1小節分の、図形の上の棒の先の速さ（m/s） */
+  sampleSpeed(rate = 200): Series {
+    return speedSeries(this.path(), rate);
+  }
+
   /**
-   * 1小節分の速さと加速度を計算する。
-   * 打点の折れ返りで加速度が無限大にならないよう、スマホのセンサーに近い程度に平滑化する。
+   * 1小節分の、図形の上の棒の先の加速度の大きさ（m/s²）。
+   * 打点の折り返しで加速度が無限大にならないよう、smoothingSec の幅でならす。
    */
-  sample(rate = 200, smoothingSec = 0.012): MotionSamples {
-    const fineDt = 0.001;
-    const nFine = Math.round(this.measureDuration / fineDt);
-    const pos: Vec3[] = [];
-    for (let i = 0; i < nFine; i++) pos.push(this.positionAt(i * fineDt));
-    const wrap = (i: number) => pos[((i % nFine) + nFine) % nFine];
+  sampleAcceleration(rate = 200, smoothingSec = 0.012): Series {
+    return accelerationSeries(this.path(), rate, smoothingSec);
+  }
 
-    const speedFine = new Float64Array(nFine);
-    const accFine: Vec3[] = [];
-    for (let i = 0; i < nFine; i++) {
-      const p0 = wrap(i - 1);
-      const p1 = wrap(i);
-      const p2 = wrap(i + 1);
-      speedFine[i] = Math.hypot(p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]) / (2 * fineDt);
-      accFine.push([
-        (p2[0] - 2 * p1[0] + p0[0]) / fineDt ** 2,
-        (p2[1] - 2 * p1[1] + p0[1]) / fineDt ** 2,
-        (p2[2] - 2 * p1[2] + p0[2]) / fineDt ** 2,
-      ]);
-    }
-
-    // ガウス平滑化（ベクトルのまま平滑化してから大きさを取る）
-    const radius = Math.ceil((smoothingSec * 3) / fineDt);
-    const kernel: number[] = [];
-    let ksum = 0;
-    for (let k = -radius; k <= radius; k++) {
-      const w = Math.exp(-0.5 * ((k * fineDt) / smoothingSec) ** 2);
-      kernel.push(w);
-      ksum += w;
-    }
-
-    const n = Math.round(this.measureDuration * rate);
-    const time = new Float64Array(n);
-    const speed = new Float64Array(n);
-    const accel = new Float64Array(n);
-    for (let j = 0; j < n; j++) {
-      const t = j / rate;
-      const center = Math.round(t / fineDt);
-      let ax = 0;
-      let ay = 0;
-      let az = 0;
-      for (let k = -radius; k <= radius; k++) {
-        const w = kernel[k + radius] / ksum;
-        const v = accFine[(((center + k) % nFine) + nFine) % nFine];
-        ax += v[0] * w;
-        ay += v[1] * w;
-        az += v[2] * w;
-      }
-      time[j] = t;
-      speed[j] = speedFine[center % nFine];
-      accel[j] = Math.hypot(ax, ay, az);
-    }
-
-    const ictusTimes = Array.from({ length: this.settings.beats }, (_, i) => i * this.beatDuration);
-    return { rate, time, speed, accel, ictusTimes };
+  /** 1小節分の位置（1ミリ秒刻み）。速さ・加速度の計算で使い回す */
+  private path(): PeriodicPath {
+    this.cachedPath ??= samplePath((t) => this.positionAt(t), this.measureDuration, 0.001);
+    return this.cachedPath;
   }
 }

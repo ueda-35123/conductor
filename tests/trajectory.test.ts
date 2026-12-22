@@ -114,14 +114,14 @@ describe.each(ALL_BEATS)('%i拍子', (beats) => {
   it('硬いほど、点の前後の加速度の山が大きい', () => {
     const peakNearIctus = (hardness: number) => {
       const m = new ConductingMotion({ beats, hardness, tempo: TEMPO });
-      const s = m.sample();
+      const s = m.sampleAcceleration();
       let peak = 0;
       s.time.forEach((t, i) => {
         const { beat, phase } = m.beatAt(t);
         if (Math.min(phase, 1 - phase) >= 0.15) return;
         // 4拍子の①は、どの硬さでも垂直に折り返すので比べない
         if (beats === 4 && ((beat === 0 && phase < 0.5) || (beat === 3 && phase > 0.5))) return;
-        peak = Math.max(peak, s.accel[i]);
+        peak = Math.max(peak, s.value[i]);
       });
       return peak;
     };

@@ -79,8 +79,7 @@ export function initDemoMode() {
     const key = `${state.beats}/${state.tempo}/${state.vertical2}`;
     let referenceSpeed = referenceSpeedCache.get(key);
     if (referenceSpeed === undefined) {
-      const hardest = new ConductingMotion({ ...settings(), hardness: 1 }).sample();
-      referenceSpeed = Math.max(...hardest.speed);
+      referenceSpeed = Math.max(...new ConductingMotion({ ...settings(), hardness: 1 }).sampleSpeed().value);
       referenceSpeedCache.set(key, referenceSpeed);
     }
 
@@ -108,9 +107,9 @@ export function initDemoMode() {
     $('graph-title').textContent = info.title;
     graph.setUnit(info.unit);
     if (state.graphKind === 'speed') {
-      const s = motion.sample();
+      const s = motion.sampleSpeed();
       graph.setData(
-        { time: s.time, value: s.speed, duration: motion.measureDuration, marks: s.ictusTimes },
+        { time: s.time, value: s.value, duration: motion.measureDuration, marks: motion.ictusTimes() },
         color,
         `${label}・${state.beats}拍子の${info.title}`,
       );
@@ -120,12 +119,12 @@ export function initDemoMode() {
     // 硬さを変えても見比べられるよう、縦軸は同じ拍子・テンポの叩きの最大値にそろえる
     let reference = referenceFistAccelCache.get(key);
     if (reference === undefined) {
-      reference = Math.max(...sampleFistAcceleration(new ConductingMotion({ ...settings(), hardness: 1 })).accel);
+      reference = Math.max(...sampleFistAcceleration(new ConductingMotion({ ...settings(), hardness: 1 })).value);
       referenceFistAccelCache.set(key, reference);
     }
     const f = sampleFistAcceleration(motion);
     graph.setData(
-      { time: f.time, value: f.accel, duration: motion.measureDuration, marks: f.ictusTimes },
+      { time: f.time, value: f.value, duration: motion.measureDuration, marks: motion.ictusTimes() },
       color,
       `${label}・${state.beats}拍子の${info.title}`,
     );
