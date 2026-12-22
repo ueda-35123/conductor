@@ -15,7 +15,7 @@ export interface GraphData {
 
 const PAD = { left: 34, right: 8, top: 8, bottom: 18 };
 
-export class AccelGraph {
+export class TimeSeriesGraph {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly tooltip: HTMLElement;

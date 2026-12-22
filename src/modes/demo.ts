@@ -9,7 +9,7 @@ import {
 import { sampleFistAcceleration } from '../model/fistMotion';
 import { ConductingMotion, type MotionSettings } from '../model/trajectory';
 import { StageView } from '../scene/views';
-import { AccelGraph } from '../ui/accelGraph';
+import { TimeSeriesGraph } from '../ui/timeSeriesGraph';
 import { createNumberSlider, createSegmented, createToggles } from '../ui/controls';
 import { BottomSheet } from '../ui/sheet';
 
@@ -53,7 +53,7 @@ export function initDemoMode() {
 
   const $ = (id: string) => document.getElementById(id)!;
   const stage = new StageView($('stage'), $('view-conductor'), $('view-front'));
-  const graph = new AccelGraph($('graph'), 'm/s');
+  const graph = new TimeSeriesGraph($('graph'), 'm/s');
   const beatIndicator = $('beat-indicator');
 
   const settings = (): MotionSettings => ({

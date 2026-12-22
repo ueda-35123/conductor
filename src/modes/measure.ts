@@ -9,7 +9,7 @@ import {
 } from '../sensor/deviceSensors';
 import { keepScreenOn, startCue, stopCue, tickCue, unlockAudio } from '../sensor/cues';
 import { magnitude, summarize, type Recording, type SensorSample } from '../sensor/recording';
-import { AccelGraph } from '../ui/accelGraph';
+import { TimeSeriesGraph } from '../ui/timeSeriesGraph';
 import { createSegmented } from '../ui/controls';
 
 type Phase = 'unavailable' | 'permission' | 'ready' | 'countdown' | 'recording' | 'done';
@@ -26,7 +26,7 @@ export function initMeasureMode(root: HTMLElement) {
   const mainButton = $<HTMLButtonElement>('.measure-main-button');
   const stats = $('.measure-stats');
   const exportButton = $<HTMLButtonElement>('.measure-export');
-  const graph = new AccelGraph($('.measure-graph'));
+  const graph = new TimeSeriesGraph($('.measure-graph'));
   const color = getComputedStyle(document.documentElement).getPropertyValue('--measure-color').trim();
 
   const sensors = new DeviceSensors();
