@@ -8,7 +8,7 @@ import {
 } from '../model/hardness';
 import { sampleFistAcceleration } from '../model/fistMotion';
 import { ConductingMotion, type MotionSettings } from '../model/trajectory';
-import { StageView } from '../scene/views';
+import { demoSource, StageView } from '../scene/views';
 import type { Series } from '../model/periodicSignal';
 import { TimeSeriesGraph } from '../ui/timeSeriesGraph';
 import { createNumberSlider, createScaleSlider, createSegmented, createToggles } from '../ui/controls';
@@ -87,7 +87,7 @@ export function initDemoMode() {
     motion = new ConductingMotion(settings());
     state.time = fraction * motion.measureDuration;
 
-    stage.setMotion(motion, color, reference('speed'));
+    stage.setSource(demoSource(motion), color, reference('speed'));
     const name = nearestMotion(state.hardness);
     const exact = Math.abs(MOTION_POSITIONS[name] - state.hardness) < 1e-6;
     const label = exact ? MOTION_LABELS[name] : `${MOTION_LABELS[name]}に近い運動`;

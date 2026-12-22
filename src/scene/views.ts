@@ -7,7 +7,8 @@ import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import type { ConductingMotion, Vec3 } from '../model/trajectory';
-import { solveArm } from '../model/arm';
+import { solveArm, type ArmPose } from '../model/arm';
+import type { RecordedMotion } from '../model/recordedMotion';
 import { ConductorFigure, HEAD_LAYER } from './arm';
 import { SpeedTrail } from './speedTrail';
 
@@ -16,8 +17,10 @@ const BACKGROUND = new THREE.Color(0x191919);
 /** 図形上の位置（正面から見た棒の先）から、腕の姿勢で決まる棒の先の 3D 位置を求める */
 const tipOf = (p: Vec3): Vec3 => solveArm(p).tip.toArray() as Vec3;
 const TRAIL_POINTS = 180;
-/** 軌跡（尾）として残す長さ（拍）。同じ時間だけ残すので、尾が長いほど速い */
+/** お手本で軌跡（尾）として残す長さ（拍）。同じ時間だけ残すので、尾が長いほど速い */
 const TRAIL_BEATS = 1;
+/** 記録で軌跡として残す長さ（秒）。拍の長さが分かるまで（打点の検出）はこの長さにする */
+const RECORDED_TRAIL_SEC = 0.5;
 /** 軌跡の太さ（半径、メートル）：最も遅いとき〜最も速いとき */
 const TRAIL_RADIUS_MIN = 0.0015;
 const TRAIL_RADIUS_MAX = 0.018;
@@ -62,11 +65,37 @@ function makeNumberSprite(text: string): THREE.Sprite {
   return sprite;
 }
 
+/** 棒の先の位置（x, y, z の順）と速さ（m/s）を、等間隔の時刻に並べた表 */
+export interface TipTable {
+  /** 時刻の間隔（秒） */
+  step: number;
+  positions: Float64Array;
+  speeds: Float64Array;
+}
+
 /**
- * 1小節分の棒の先の位置と速さの表を作る。刻みは軌跡の点の間隔（1拍 ÷ 点の間の数）で、小節をちょうど割り切る。
+ * 舞台に映す動き（お手本の運動、または記録）。
+ * 腕の計算は重いので、棒の先は前もって表にしておき、毎フレームは補間するだけにする
+ */
+export interface StageSource {
+  /** 時刻 t の腕の姿勢 */
+  poseAt(t: number): ArmPose;
+  tips: TipTable;
+  /** 終わりが始めにつながる動きか（お手本の1小節）。そうでなければ表の範囲外は端の値 */
+  periodic: boolean;
+  /** 軌跡（尾）として残す長さ（秒） */
+  trailDuration: number;
+  /** 図形の点線と打点（棒の先の 3D 位置）。ない場合は null */
+  outline: Vec3[] | null;
+  ictus: Vec3[] | null;
+}
+
+/**
+ * お手本の運動を舞台に映す形にする。
+ * 棒の先の表の刻みは軌跡の点の間隔（1拍 ÷ 点の間の数）で、小節をちょうど割り切る。
  * 速さは前後の位置の差から求める（小節の終わりは始めにつながる）。
  */
-function buildTipTable(motion: ConductingMotion) {
+export function demoSource(motion: ConductingMotion): StageSource {
   const perBeat = Math.round((TRAIL_POINTS - 1) / TRAIL_BEATS);
   const step = motion.beatDuration / perBeat;
   const n = perBeat * motion.settings.beats;
@@ -80,7 +109,28 @@ function buildTipTable(motion: ConductingMotion) {
       Math.hypot(positions[b] - positions[a], positions[b + 1] - positions[a + 1], positions[b + 2] - positions[a + 2]) /
       (2 * step);
   }
-  return { step, positions, speeds };
+  return {
+    poseAt: (t) => solveArm(motion.positionAt(t)),
+    tips: { step, positions, speeds },
+    periodic: true,
+    trailDuration: motion.beatDuration * TRAIL_BEATS,
+    // 図形・打点は、腕の姿勢から求めた棒の先の実際の位置で描く
+    // （正面から見た形は図形と一致し、奥行きは腕の動きで変わる）
+    outline: motion.outline().map(tipOf),
+    ictus: motion.ictusPositions().map(tipOf),
+  };
+}
+
+/** 記録から作った腕の動きを舞台に映す形にする */
+export function recordedSource(motion: RecordedMotion): StageSource {
+  return {
+    poseAt: (t) => motion.poseAt(t),
+    tips: motion.tipTable(),
+    periodic: false,
+    trailDuration: RECORDED_TRAIL_SEC,
+    outline: null,
+    ictus: null,
+  };
 }
 
 export class StageView {
@@ -91,15 +141,12 @@ export class StageView {
   private readonly trail = new SpeedTrail(TRAIL_POINTS);
   /** 軌跡が最も太くなる速さ（m/s）。全運動で共通の基準 */
   private referenceSpeed = 1;
-  /**
-   * 1小節分の棒の先の位置（x, y, z の順）と速さの表。刻みは軌跡の点の間隔と同じ。
-   * 腕の計算は重いので、運動を設定したときに一度だけ求め、毎フレームは補間するだけにする
-   */
-  private tipTable = { step: 1, positions: new Float64Array(0), speeds: new Float64Array(0) };
   private readonly outline: Line2;
   private readonly outlineMaterial: LineMaterial;
   private readonly markers = new THREE.Group();
-  private motion: ConductingMotion | null = null;
+  private source: StageSource | null = null;
+  /** 図形の点線を表示したいか（利用者の選択）。動きに図形がなければ、この選択によらず表示しない */
+  private outlineWanted = true;
   private color = new THREE.Color(0xffffff);
   private readonly container: HTMLElement;
 
@@ -162,28 +209,26 @@ export class StageView {
   }
 
   /**
-   * 表示する運動を設定する。
+   * 表示する動きを設定する。
    * referenceSpeed は軌跡が最も太くなる速さ（m/s）で、速さと太さの関係を全運動で同じにするために外から渡す。
    */
-  setMotion(motion: ConductingMotion, color: string, referenceSpeed: number) {
-    this.motion = motion;
+  setSource(source: StageSource, color: string, referenceSpeed: number) {
+    this.source = source;
     this.color.set(color);
     this.referenceSpeed = Math.max(referenceSpeed, 1e-6);
-    this.tipTable = buildTipTable(motion);
 
-    // 図形・打点・軌跡は、腕の姿勢から求めた棒の先の実際の位置で描く
-    // （正面から見た形は図形と一致し、奥行きは腕の動きで変わる）
-    const outlinePts = motion.outline().map(tipOf);
-    outlinePts.push(outlinePts[0]);
     this.outline.geometry.dispose();
     const og = new LineGeometry();
-    og.setPositions(outlinePts.flat());
+    if (source.outline && source.outline.length > 1) {
+      og.setPositions([...source.outline, source.outline[0]].flat());
+    }
     this.outline.geometry = og;
-    this.outline.computeLineDistances();
+    if (source.outline) this.outline.computeLineDistances();
+    this.applyOutlineVisibility();
 
     this.markers.clear();
     const placed: number[][] = [];
-    motion.ictusPositions().map(tipOf).forEach((p, i) => {
+    (source.ictus ?? []).forEach((p, i) => {
       const dot = new THREE.Mesh(
         new THREE.SphereGeometry(0.008, 12, 8),
         new THREE.MeshBasicMaterial({ color: 0xefefef }),
@@ -204,30 +249,39 @@ export class StageView {
   setVisibility(opts: { trail?: boolean; outline?: boolean }) {
     if (opts.trail !== undefined) this.trail.mesh.visible = opts.trail;
     if (opts.outline !== undefined) {
-      this.outline.visible = opts.outline;
-      this.markers.visible = opts.outline;
+      this.outlineWanted = opts.outline;
+      this.applyOutlineVisibility();
     }
+  }
+
+  private applyOutlineVisibility() {
+    this.outline.visible = this.outlineWanted && !!this.source?.outline;
+    this.markers.visible = this.outlineWanted && !!this.source?.ictus;
   }
 
   /** 時刻 t の姿勢と、直前の軌跡を描く */
   update(t: number) {
-    const motion = this.motion;
-    if (!motion) return;
-    this.figure.setPose(solveArm(motion.positionAt(t)));
+    const source = this.source;
+    if (!source) return;
+    this.figure.setPose(source.poseAt(t));
 
-    // 直前の1拍分を尾として残す。尾の長さと太さで速さを表す（太さは原典の図解と同じ）
-    const { step, positions, speeds } = this.tipTable;
+    // 直前の一定時間を尾として残す。尾の長さと太さで速さを表す（太さは原典の図解と同じ）
+    const { step, positions, speeds } = source.tips;
     const n = speeds.length;
-    const f = t / step;
-    const base = Math.floor(f);
-    const frac = f - base;
-    const at = (i: number) => ((i % n) + n) % n;
-    const lerp = (a: number, b: number) => a + (b - a) * frac;
+    if (n === 0) return;
+    const index = source.periodic
+      ? (i: number) => ((i % n) + n) % n
+      : (i: number) => Math.min(Math.max(i, 0), n - 1);
+    const dt = source.trailDuration / (TRAIL_POINTS - 1);
     const pts: Vec3[] = [];
     const radii: number[] = [];
     for (let k = TRAIL_POINTS - 1; k >= 0; k--) {
-      const i = at(base - k);
-      const j = at(base - k + 1);
+      const f = (t - k * dt) / step;
+      const base = Math.floor(f);
+      const u = f - base;
+      const i = index(base);
+      const j = index(base + 1);
+      const lerp = (a: number, b: number) => a + (b - a) * u;
       pts.push([
         lerp(positions[3 * i], positions[3 * j]),
         lerp(positions[3 * i + 1], positions[3 * j + 1]),
