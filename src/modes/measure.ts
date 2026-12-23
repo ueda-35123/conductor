@@ -26,6 +26,7 @@ import {
 import { TimeSeriesGraph } from '../ui/timeSeriesGraph';
 import { initPlayback } from './playback';
 import { createSegmented } from '../ui/controls';
+import { cssColor } from '../ui/theme';
 
 type Phase = 'unavailable' | 'permission' | 'ready' | 'countdown' | 'recording' | 'done';
 
@@ -46,7 +47,7 @@ export function initMeasureMode(root: HTMLElement) {
   const mainButton = $<HTMLButtonElement>('.measure-main-button');
   const stats = $('.measure-stats');
   const graph = new TimeSeriesGraph($('.measure-graph'));
-  const color = getComputedStyle(document.documentElement).getPropertyValue('--measure-color').trim();
+  const color = cssColor('--measure-color');
 
   const sensors = new DeviceSensors();
   let phase: Phase = 'ready';

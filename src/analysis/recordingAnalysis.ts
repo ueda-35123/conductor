@@ -3,13 +3,11 @@
  * 再生画面で記録を開いたときに使う（画面から切り離して、単体テストを書けるようにする）。
  */
 import { median } from '../math/signal';
-import { MOTION_LABELS, type MotionName } from '../model/hardness';
+import { MOTION_LABELS, MOTION_ORDER } from '../model/hardness';
 import { estimateOrientation, type OrientationTrack } from '../sensor/orientation';
 import type { Recording } from '../sensor/recording';
 import { analyzeBeats, recordingSignals, type MotionSignals } from './beats';
 import { judgeBeats, type BeatJudgement } from './classify';
-
-const MOTION_ORDER: MotionName[] = ['heikin', 'softShakui', 'hardShakui', 'tataki'];
 
 export interface RecordingAnalysis {
   /** スマホの向き（3D の腕の動きを作るのにも使う） */

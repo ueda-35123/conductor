@@ -1,21 +1,17 @@
 import type { TimeSignature } from '../model/beatPatterns';
-import {
-  MOTION_DESCRIPTIONS,
-  MOTION_LABELS,
-  MOTION_POSITIONS,
-  nearestMotion,
-  type MotionName,
-} from '../model/hardness';
+import { hardnessLabel, MOTION_DESCRIPTIONS, nearestMotion } from '../model/hardness';
 import { sampleFistAcceleration } from '../model/fistMotion';
 import { ConductingMotion, type MotionSettings } from '../model/trajectory';
 import { demoSource, StageView } from '../scene/views';
 import type { Series } from '../model/periodicSignal';
 import { TimeSeriesGraph } from '../ui/timeSeriesGraph';
-import { createNumberSlider, createScaleSlider, createSegmented, createToggles } from '../ui/controls';
+import { createNumberSlider, createSegmented, createToggles, rowMaker } from '../ui/controls';
+import { createFrameLoop } from '../ui/frameLoop';
+import { createHardnessSlider } from '../ui/hardnessSlider';
 import { ControlPanel } from '../ui/panel';
+import { createPlayButtons } from '../ui/playButtons';
 import { readFlag, writeFlag } from '../ui/prefs';
-
-const MOTIONS: MotionName[] = ['heikin', 'softShakui', 'hardShakui', 'tataki'];
+import { cssColor } from '../ui/theme';
 
 type GraphKind = 'speed' | 'fistAccel';
 /** グラフに出せる量。速さは軌跡の太さの基準にも使う。加速度はスマホの計測と同じ量 */
@@ -23,8 +19,6 @@ const GRAPH_KINDS: Record<GraphKind, { label: string; title: string; unit: strin
   speed: { label: '速さ', title: '指揮棒の先の速さ（m/s）', unit: 'm/s', sample: (m) => m.sampleSpeed() },
   fistAccel: { label: '加速度', title: 'こぶしの加速度の大きさ（m/s²）', unit: 'm/s²', sample: (m) => sampleFistAcceleration(m) },
 };
-/** スライダーの細かさ（目盛りの名前の位置 1/3, 2/3 にぴったり止まるよう 3 の倍数） */
-const HARDNESS_STEPS = 60;
 /** グラフを表示するか（初期は隠す。次に開いたときも引き継ぐ） */
 const GRAPH_KEY = 'conductor.demoGraph';
 
@@ -40,7 +34,7 @@ declare global {
 
 /** お手本モードを組み立てる */
 export function initDemoMode() {
-  const color = getComputedStyle(document.documentElement).getPropertyValue('--motion-color').trim();
+  const color = cssColor('--motion-color');
 
   const state = {
     /** 0 = 平均運動 … 1 = 叩き */
@@ -50,6 +44,8 @@ export function initDemoMode() {
     vertical2: false,
     /** グラフに出す量：指揮棒の先の速さ、またはこぶしの加速度（スマホの計測と同じ量） */
     graphKind: 'speed' as GraphKind,
+    /** グラフを表示するか（初期は隠す。次に開いたときも引き継ぐ） */
+    graph: readFlag(GRAPH_KEY, false),
     tempo: 60,
     playing: true,
     /** 小節の中の時刻（秒） */
@@ -91,16 +87,14 @@ export function initDemoMode() {
     state.time = fraction * motion.measureDuration;
 
     stage.setSource(demoSource(motion), color, reference('speed'));
-    const name = nearestMotion(state.hardness);
-    const exact = Math.abs(MOTION_POSITIONS[name] - state.hardness) < 1e-6;
-    const label = exact ? MOTION_LABELS[name] : `${MOTION_LABELS[name]}に近い運動`;
+    const label = hardnessLabel(state.hardness);
     updateGraph(label);
 
     const direction = state.beats === 2 ? (state.vertical2 ? '・上下' : '・横') : '';
     $('motion-title').textContent = `${label}（${state.beats}拍子${direction}）`;
-    $('motion-desc').textContent = MOTION_DESCRIPTIONS[name];
+    $('motion-desc').textContent = MOTION_DESCRIPTIONS[nearestMotion(state.hardness)];
 
-    hardnessSlider.set(state.hardness, label, MOTIONS.indexOf(name));
+    hardnessSlider.set(state.hardness);
     directionRow.hidden = !(state.beats === 2 && state.hardness === 1);
     directionControl.set(state.vertical2);
     beatsControl.set(state.beats);
@@ -133,28 +127,15 @@ export function initDemoMode() {
   ).group.classList.add('compact');
 
   // ---- 操作パネル ----
-  const controls = $('controls');
-  const row = () => {
-    const r = document.createElement('div');
-    r.className = 'row';
-    controls.append(r);
-    return r;
-  };
+  const row = rowMaker($('controls'));
 
   // 硬さ：平均運動 → 柔らかいしゃくい → 硬いしゃくい → 叩き を無段階に変える
-  const hardnessSlider = createScaleSlider(
-    row(),
-    '運動の硬さ',
-    HARDNESS_STEPS,
-    // 「柔らかいしゃくい」などは2行にして幅を抑える
-    MOTIONS.map((m) => ({ position: MOTION_POSITIONS[m], html: MOTION_LABELS[m].replace('しゃくい', '<br>しゃくい') })),
-    (h) => {
-      state.hardness = h;
-      // 上下の2拍子は叩きでしかできないので、硬さを変えたら横の運動に戻す
-      if (h !== 1) state.vertical2 = false;
-      rebuild();
-    },
-  );
+  const hardnessSlider = createHardnessSlider(row(), '運動の硬さ', (h) => {
+    state.hardness = h;
+    // 上下の2拍子は叩きでしかできないので、硬さを変えたら横の運動に戻す
+    if (h !== 1) state.vertical2 = false;
+    rebuild();
+  });
 
   const beatsControl = createSegmented(
     row(),
@@ -187,12 +168,12 @@ export function initDemoMode() {
   // 表示：軌跡と図形の点線、グラフを、それぞれオン・オフする
   const graphSection = $('graph-section');
   const showGraph = (on: boolean) => {
+    state.graph = on;
     graphSection.hidden = !on;
     // 見えるようになった幅で描き直す
     if (on) graph.draw();
   };
-  const graphOn = readFlag(GRAPH_KEY, false);
-  showGraph(graphOn);
+  showGraph(state.graph);
   createToggles(
     row(),
     '表示',
@@ -201,7 +182,7 @@ export function initDemoMode() {
       { key: 'outline', label: '図形の点線' },
       { key: 'graph', label: 'グラフ' },
     ],
-    { trail: true, outline: true, graph: graphOn },
+    { trail: true, outline: true, graph: state.graph },
     (key, on) => {
       if (key === 'graph') {
         writeFlag(GRAPH_KEY, on);
@@ -222,51 +203,30 @@ export function initDemoMode() {
     },
   );
 
-  const playButton = document.createElement('button');
-  playButton.type = 'button';
-  playButton.className = 'play-button';
-  // 縦長のときの映像右下の再生ボタン
-  const sidePlay = $('side-play');
-  const updatePlayLabel = () => {
-    playButton.textContent = state.playing ? '❚❚ 一時停止' : '▶ 再生';
-    sidePlay.textContent = playButton.textContent;
-  };
-  const togglePlay = () => {
+  const playButtons = createPlayButtons($('sheet-bar-actions'), $('side-play'), () => {
     state.playing = !state.playing;
-    updatePlayLabel();
-  };
-  playButton.addEventListener('click', togglePlay);
-  sidePlay.addEventListener('click', togglePlay);
-  updatePlayLabel();
-  $('sheet-bar-actions').append(playButton);
+    playButtons.show(state.playing);
+  });
+  playButtons.show(state.playing);
 
   // ---- 操作パネル（縦長は映像に重ねて出し入れ、横向きは右に常に表示） ----
   // グラフは見えるようになったときの幅で描き直す
   new ControlPanel($('sheet'), $('sheet-close'), $('demo-mode'), () => graph.draw()).bindToggle($('side-toggle'));
 
-  // ---- 描画ループ ----
-  let last = performance.now();
-  let active = true;
-  function frame(now: number) {
-    const dt = Math.min((now - last) / 1000, 0.1);
-    last = now;
-    // 別のタブを表示している間は描画しない
-    if (!active) {
-      requestAnimationFrame(frame);
-      return;
-    }
+  // ---- 描画ループ（この画面を表示している間だけ） ----
+  const loop = createFrameLoop((dt) => {
     if (state.playing) {
       state.time = (state.time + dt) % motion.measureDuration;
     }
     stage.update(state.time);
     stage.render();
-    graph.setCursor(state.time);
+    // グラフを隠している間は描かない
+    if (state.graph) graph.setCursor(state.time);
     beatIndicator.textContent = `${motion.beatAt(state.time).beat + 1} 拍目`;
-    requestAnimationFrame(frame);
-  }
+  });
 
   rebuild();
-  requestAnimationFrame(frame);
+  loop.start();
 
   // 開発サーバーで動かすときだけ、確認用（スクリーンショットなど）に時刻や設定を外から指定できるようにする
   if (import.meta.env.DEV) window.__conductor = {
@@ -275,7 +235,7 @@ export function initDemoMode() {
     },
     pause: () => {
       state.playing = false;
-      updatePlayLabel();
+      playButtons.show(false);
     },
     configure: (opts) => {
       Object.assign(state, opts);
@@ -285,8 +245,12 @@ export function initDemoMode() {
 
   return {
     setActive(on: boolean) {
-      active = on;
-      if (on) graph.draw();
+      if (on) {
+        loop.start();
+        graph.draw();
+      } else {
+        loop.stop();
+      }
     },
   };
 }

@@ -28,13 +28,22 @@ export const MOTION_POSITIONS: Record<MotionName, number> = {
   tataki: 1,
 };
 
+/** 運動の名前（柔らかい順） */
+export const MOTION_ORDER: readonly MotionName[] = ['heikin', 'softShakui', 'hardShakui', 'tataki'];
+
 /** 硬さに最も近い運動の名前 */
 export function nearestMotion(hardness: number): MotionName {
   let best: MotionName = 'heikin';
-  for (const name of Object.keys(MOTION_POSITIONS) as MotionName[]) {
+  for (const name of MOTION_ORDER) {
     if (Math.abs(MOTION_POSITIONS[name] - hardness) < Math.abs(MOTION_POSITIONS[best] - hardness)) best = name;
   }
   return best;
+}
+
+/** 硬さの呼び名。目盛りちょうどなら運動の名前、間なら「〜に近い運動」 */
+export function hardnessLabel(hardness: number): string {
+  const name = nearestMotion(hardness);
+  return Math.abs(MOTION_POSITIONS[name] - hardness) < 1e-6 ? MOTION_LABELS[name] : `${MOTION_LABELS[name]}に近い運動`;
 }
 
 const smoothstep = (x: number) => {

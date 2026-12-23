@@ -179,3 +179,13 @@ export function createScaleSlider(
     },
   };
 }
+
+/** 操作の行（.row）を container の末尾に足していく関数を作る */
+export function rowMaker(container: HTMLElement) {
+  return () => {
+    const r = document.createElement('div');
+    r.className = 'row';
+    container.append(r);
+    return r;
+  };
+}

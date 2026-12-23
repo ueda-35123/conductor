@@ -2,18 +2,23 @@
  * 記録の再生画面：記録から作った腕の動きを、お手本と同じ2視点の 3D で再生する。
  * 計測タブの中の画面で、一覧から開き、「一覧へ」で戻る。
  */
+import { ANALYSIS_RATE } from '../analysis/beats';
 import type { BeatJudgement } from '../analysis/classify';
 import { demoBeatTemplate, overlayOnBeats } from '../analysis/demoOverlay';
 import { analyzeRecording, judgementAt, judgementSummary } from '../analysis/recordingAnalysis';
-import { MOTION_LABELS, MOTION_POSITIONS, nearestMotion, type MotionName } from '../model/hardness';
+import { MOTION_LABELS, nearestMotion } from '../model/hardness';
 import { RecordedMotion } from '../model/recordedMotion';
 import { ConductingMotion } from '../model/trajectory';
 import { magnitude, type Recording } from '../sensor/recording';
 import type { TimeSignature } from '../model/beatPatterns';
 import { figureOutline, recordedSource, StageView, type StageSource } from '../scene/views';
-import { createScaleSlider, createSegmented, createToggles } from '../ui/controls';
+import { createSegmented, createToggles, rowMaker } from '../ui/controls';
+import { createFrameLoop } from '../ui/frameLoop';
+import { createHardnessSlider } from '../ui/hardnessSlider';
 import { ControlPanel } from '../ui/panel';
-import { readFlag, writeFlag } from '../ui/prefs';
+import { createPlayButtons } from '../ui/playButtons';
+import { readChoice, readFlag, writeChoice, writeFlag } from '../ui/prefs';
+import { cssColor, withAlpha } from '../ui/theme';
 import { TimeSeriesGraph } from '../ui/timeSeriesGraph';
 
 const SPEEDS = [0.25, 0.5, 1];
@@ -24,36 +29,20 @@ const SPEEDS = [0.25, 0.5, 1];
 const REFERENCE = { beats: 4, hardness: 1, tempo: 72 } as const;
 /** 「拍の近く」でグラフに映す拍の数 */
 const NEAR_BEATS = 4;
-const MOTION_ORDER: MotionName[] = ['heikin', 'softShakui', 'hardShakui', 'tataki'];
-/** 硬さのスライダーの細かさ（お手本の画面と同じ。目盛りの位置 1/3, 2/3 にぴったり止まる） */
-const HARDNESS_STEPS = 60;
 /** 重ねるお手本の図形の拍子（0 = 重ねない）。次に開いたときも引き継ぐ */
 type FigureBeats = 0 | TimeSignature;
+const FIGURE_BEATS: readonly FigureBeats[] = [0, 2, 3, 4];
 const FIGURE_KEY = 'conductor.playbackFigure';
 /** 加速度のグラフを表示するか（初期は隠す。次に開いたときも引き継ぐ） */
 const GRAPH_KEY = 'conductor.playbackGraph';
-function readFigureBeats(): FigureBeats {
-  try {
-    const v = Number(localStorage.getItem(FIGURE_KEY) ?? 4);
-    return v === 0 || v === 2 || v === 3 || v === 4 ? v : 4;
-  } catch {
-    return 4;
-  }
-}
-
-/** '#rrggbb' に不透明度を付ける */
-function withAlpha(hex: string, alpha: number): string {
-  const v = parseInt(hex.replace('#', ''), 16);
-  return `rgba(${(v >> 16) & 255}, ${(v >> 8) & 255}, ${v & 255}, ${alpha.toFixed(3)})`;
-}
 
 export function initPlayback(onBack: () => void) {
   const $ = (id: string) => document.getElementById(id)!;
   const root = $('playback-mode');
   // 記録は軌跡も波形も計測の色にして、お手本（運動の色）と見分けられるようにする
-  const color = getComputedStyle(document.documentElement).getPropertyValue('--measure-color').trim();
+  const color = cssColor('--measure-color');
   // 判定とお手本は運動の色
-  const motionColor = getComputedStyle(document.documentElement).getPropertyValue('--motion-color').trim();
+  const motionColor = cssColor('--motion-color');
   const stage = new StageView($('pb-stage'), $('pb-view-conductor'), $('pb-view-front'));
   const graph = new TimeSeriesGraph($('pb-graph'));
   const timeLabel = $('pb-time');
@@ -66,7 +55,7 @@ export function initPlayback(onBack: () => void) {
     playing: false,
     speed: 1,
     duration: 0,
-    graph: false,
+    graph: readFlag(GRAPH_KEY, false),
     graphRange: 'near' as 'near' | 'all',
     overlay: true,
   };
@@ -74,27 +63,16 @@ export function initPlayback(onBack: () => void) {
   /** 打点と拍ごとの判定 */
   let period = 1;
   let judged: BeatJudgement[] = [];
-  /** 重ねるお手本の運動（判定の中央値に最も近いもの） */
-  let compareMotion: MotionName = 'heikin';
   let overlay: { time: Float64Array; value: Float64Array } | null = null;
   /** 記録の動き（図形を差し替えるので、軌跡の表を作り直さないよう取っておく） */
   let baseSource: StageSource | null = null;
   /** 比べるお手本の硬さ（図形と重ねる波形）。記録を開いたときは判定の中央値 */
   let compareHardness = 0.5;
-  /** 波形を重ねるための打点と標本化の頻度 */
-  let ictusTimes: number[] = [];
-  let signalRate = 100;
-  let figureBeats = readFigureBeats();
+  let figureBeats = readChoice(FIGURE_KEY, FIGURE_BEATS, 4);
   let active = false;
 
   // ---- 操作 ----
-  const controls = $('pb-controls');
-  const row = () => {
-    const r = document.createElement('div');
-    r.className = 'row';
-    controls.append(r);
-    return r;
-  };
+  const row = rowMaker($('pb-controls'));
 
   // 再生位置
   const seekWrap = document.createElement('label');
@@ -109,7 +87,7 @@ export function initPlayback(onBack: () => void) {
   seek.addEventListener('input', () => {
     state.time = Number(seek.value);
     state.playing = false;
-    updatePlayLabel();
+    playButtons.show(false);
   });
   seekWrap.append(seekHead, seek);
   row().append(seekWrap);
@@ -127,7 +105,6 @@ export function initPlayback(onBack: () => void) {
   // グラフとその設定（グラフの範囲、お手本を重ねる）は、「グラフ」をオンにしたときだけ出す
   const graphSection = $('pb-graph-section');
   const graphRow = row();
-  state.graph = readFlag(GRAPH_KEY, false);
   createToggles(
     graphRow,
     'グラフの表示',
@@ -177,20 +154,11 @@ export function initPlayback(onBack: () => void) {
   createSegmented(
     row(),
     'お手本の図形',
-    [
-      { value: 0 as FigureBeats, label: '図形なし' },
-      { value: 2 as FigureBeats, label: '2拍子' },
-      { value: 3 as FigureBeats, label: '3拍子' },
-      { value: 4 as FigureBeats, label: '4拍子' },
-    ],
+    FIGURE_BEATS.map((b) => ({ value: b, label: b ? `${b}拍子` : '図形なし' })),
     figureBeats,
     (v) => {
       figureBeats = v;
-      try {
-        localStorage.setItem(FIGURE_KEY, String(v));
-      } catch {
-        // 保存できない環境では引き継がない
-      }
+      writeChoice(FIGURE_KEY, v);
       applyFigure();
       updateHardnessEnabled();
     },
@@ -198,13 +166,7 @@ export function initPlayback(onBack: () => void) {
 
   // 比べるお手本の硬さ（図形とグラフの重ね表示の両方に使う）
   const hardnessRow = row();
-  const hardnessSlider = createScaleSlider(
-    hardnessRow,
-    'お手本の硬さ',
-    HARDNESS_STEPS,
-    MOTION_ORDER.map((m) => ({ position: MOTION_POSITIONS[m], html: MOTION_LABELS[m].replace('しゃくい', '<br>しゃくい') })),
-    (h) => setCompareHardness(h),
-  );
+  const hardnessSlider = createHardnessSlider(hardnessRow, 'お手本の硬さ', (h) => setCompareHardness(h));
 
   /** 図形も重ね表示も出していないときは、硬さを操作できないようにする */
   function updateHardnessEnabled() {
@@ -221,26 +183,24 @@ export function initPlayback(onBack: () => void) {
         const v = pendingHardness!;
         pendingHardness = null;
         compareHardness = v;
-        compareMotion = nearestMotion(v);
         rebuildOverlay();
         applyFigure();
         applyOverlay();
       });
     }
     pendingHardness = h;
-    showHardness(h);
-  }
-
-  function showHardness(h: number) {
-    const name = nearestMotion(h);
-    const exact = Math.abs(MOTION_POSITIONS[name] - h) < 1e-6;
-    hardnessSlider.set(h, exact ? MOTION_LABELS[name] : `${MOTION_LABELS[name]}に近い運動`, MOTION_ORDER.indexOf(name));
+    hardnessSlider.set(h);
   }
 
   /** 比べるお手本の1拍の波形を、見つけた打点に合わせて並べ直す */
   function rebuildOverlay() {
-    overlay = ictusTimes.length
-      ? overlayOnBeats(demoBeatTemplate(compareHardness, 60 / period), ictusTimes, period, signalRate)
+    overlay = judged.length
+      ? overlayOnBeats(
+          demoBeatTemplate(compareHardness, 60 / period),
+          judged.map((j) => j.time),
+          period,
+          ANALYSIS_RATE,
+        )
       : null;
   }
 
@@ -268,28 +228,17 @@ export function initPlayback(onBack: () => void) {
       return span;
     };
     legend.replaceChildren(
-      ...(show ? [item(color, '記録'), item(motionColor, `お手本：${MOTION_LABELS[compareMotion]}（♩=${Math.round(60 / period)}）`)] : []),
+      ...(show ? [item(color, '記録'), item(motionColor, `お手本：${MOTION_LABELS[nearestMotion(compareHardness)]}（♩=${Math.round(60 / period)}）`)] : []),
     );
   }
 
-  const playButton = document.createElement('button');
-  playButton.type = 'button';
-  playButton.className = 'play-button';
-  const sidePlay = $('pb-side-play');
-  const updatePlayLabel = () => {
-    playButton.textContent = state.playing ? '❚❚ 一時停止' : '▶ 再生';
-    sidePlay.textContent = playButton.textContent;
-  };
-  const togglePlay = () => {
+  const playButtons = createPlayButtons($('pb-bar-actions'), $('pb-side-play'), () => {
     // 終わりまで再生したあとは、始めから
     if (!state.playing && state.time >= state.duration) state.time = 0;
     state.playing = !state.playing;
-    updatePlayLabel();
-  };
-  playButton.addEventListener('click', togglePlay);
-  sidePlay.addEventListener('click', togglePlay);
-  $('pb-bar-actions').append(playButton);
-  updatePlayLabel();
+    playButtons.show(state.playing);
+  });
+  playButtons.show(state.playing);
 
   $('pb-back').addEventListener('click', () => {
     state.playing = false;
@@ -299,17 +248,14 @@ export function initPlayback(onBack: () => void) {
   new ControlPanel($('pb-sheet'), $('pb-sheet-close'), root, () => graph.draw()).bindToggle($('pb-side-toggle'));
 
   // ---- 描画ループ（この画面を表示している間だけ） ----
-  let last = performance.now();
-  function frame(now: number) {
-    const dt = Math.min((now - last) / 1000, 0.1);
-    last = now;
-    if (!active || !motion) return;
+  const loop = createFrameLoop((dt) => {
+    if (!motion) return;
     if (state.playing) {
       state.time += dt * state.speed;
       if (state.time >= state.duration) {
         state.time = state.duration;
         state.playing = false;
-        updatePlayLabel();
+        playButtons.show(false);
       }
     }
     seek.value = String(state.time);
@@ -327,8 +273,7 @@ export function initPlayback(onBack: () => void) {
     const j = judgementAt(judged, period, state.time);
     judgeLabel.textContent = j ? MOTION_LABELS[j.motion] : '';
     judgeLabel.hidden = !j;
-    requestAnimationFrame(frame);
-  }
+  });
 
   return {
     /** 記録を開く。title は一覧に出している日時 */
@@ -339,7 +284,7 @@ export function initPlayback(onBack: () => void) {
       state.duration = motion.duration;
       state.time = 0;
       state.playing = false;
-      updatePlayLabel();
+      playButtons.show(false);
       seek.max = String(state.duration);
       baseSource = recordedSource(motion);
 
@@ -347,11 +292,8 @@ export function initPlayback(onBack: () => void) {
       judged = analysis.beats;
       // 比べるお手本の硬さは、開くたびに判定の中央値から始める
       compareHardness = analysis.typicalHardness;
-      compareMotion = nearestMotion(compareHardness);
-      ictusTimes = judged.map((j) => j.time);
-      signalRate = analysis.signals.rate;
       rebuildOverlay();
-      showHardness(compareHardness);
+      hardnessSlider.set(compareHardness);
       applyFigure();
 
       $('pb-title').textContent = title;
@@ -370,7 +312,7 @@ export function initPlayback(onBack: () => void) {
           time: rec.samples.map((s) => s.t - t0),
           value: rec.samples.map((s) => magnitude(s.acc)),
           duration: Math.max(state.duration, 1),
-          marks: ictusTimes,
+          marks: judged.map((j) => j.time),
         },
         color,
         `${title} の記録のこぶし（スマホ）の加速度の大きさ`,
@@ -393,11 +335,11 @@ export function initPlayback(onBack: () => void) {
       root.hidden = !on;
       if (on) {
         graph.draw();
-        last = performance.now();
-        requestAnimationFrame(frame);
+        loop.start();
       } else {
+        loop.stop();
         state.playing = false;
-        updatePlayLabel();
+        playButtons.show(false);
       }
     },
   };
