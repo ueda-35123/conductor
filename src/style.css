@@ -143,7 +143,7 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* 横向きのときだけ出る、映像の右下の再生ボタンと「操作」ボタン */
+/* 縦長のときだけ出る、映像の右下の「操作」ボタンと再生ボタン */
 .side-controls {
   position: absolute;
   right: 10px;
@@ -173,50 +173,25 @@ body {
   z-index: 1;
 }
 
-/* ---- 下から引き出す操作パネル（ボトムシート） ---- */
+/* ---- 操作パネル（縦長は映像に重ねて出し入れ、横向きは右に常に表示） ---- */
 .panel {
   background: var(--surface-1);
-  border-top: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   min-height: 0;
 }
 
-/* 閉じていても見える帯：つまみ・運動名・再生ボタン */
-.sheet-peek {
-  flex: none;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.sheet-handle {
-  display: flex;
-  justify-content: center;
-  width: 100%;
-  padding: 8px 0 6px;
-  border: 0;
-  background: none;
-  cursor: pointer;
-}
-
-.sheet-grip {
-  width: 40px;
-  height: 5px;
-  border-radius: 3px;
-  background: var(--text-secondary);
-  opacity: 0.6;
-}
-
+/* 上の帯：題名・再生ボタン・閉じるボタン */
 .sheet-bar {
+  flex: none;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  /* iPhone の下端のスワイプ（ホームに戻る）と重ならないよう、下に余白を取る */
-  padding: 0 12px 12px;
+  gap: 8px;
+  padding: 12px 12px 10px;
 }
 
 .sheet-bar h1 {
+  flex: 1;
   font-size: 16px;
   margin: 0;
   min-width: 0;
@@ -232,55 +207,71 @@ body {
   font-size: 14px;
 }
 
-/* シートの中身（スクロールできる） */
+.panel-close {
+  flex: none;
+  min-height: 40px;
+}
+
+/* パネルの中身（スクロールできる） */
 .sheet-body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 0 12px 12px;
+  /* iPhone の下端のスワイプ（ホームに戻る）と重ならないよう、下に余白を取る */
+  padding: 0 12px calc(16px + env(safe-area-inset-bottom));
   overflow-y: auto;
   overscroll-behavior: contain;
   min-height: 0;
 }
 
 /*
- * 縦長：シートは映像に重ねて置き、上下に動かして出し入れする。
- * 映像の下端は --sheet-visible（見えているシートの高さ）で決まり、
- * シートが止まった時点で JS が更新する（ドラッグ中は映像の大きさを変えない）。
+ * 縦長：映像を全面に出し、パネルは「操作」ボタンで下から重ねて出す。
+ * 背景は半透明にして、下の映像（指揮者目線）が少し見えるようにする。
+ * 開閉しても映像の大きさは変えない。
  */
 @media (orientation: portrait) {
   .app {
     position: relative;
     display: block;
+    /* 閉じたパネルが下にはみ出して、画面がスクロールしないようにする */
+    overflow: hidden;
   }
   .stage {
     position: absolute;
-    inset: 0 0 var(--sheet-visible, 72px) 0;
+    inset: 0;
   }
-  .sheet {
+  .panel {
     position: absolute;
     left: 0;
     right: 0;
     bottom: 0;
-    height: 55dvh;
-    transform: translateY(calc(100% - var(--peek-height, 72px)));
+    max-height: 62%;
+    z-index: 3;
+    background: rgba(25, 25, 25, 0.8);
+    border-top: 1px solid var(--border);
+    border-radius: 12px 12px 0 0;
+    transform: translateY(100%);
+    visibility: hidden;
+    transition:
+      transform 0.25s ease,
+      visibility 0s linear 0.25s;
+  }
+  .panel.open {
+    transform: none;
+    visibility: visible;
     transition: transform 0.25s ease;
-    will-change: transform;
   }
-  .sheet.open {
-    transform: translateY(0);
+  /* 映像の右下の「操作」と再生ボタン（パネルを開いている間は隠す） */
+  .side-controls {
+    display: flex;
   }
-  .sheet.dragging {
-    transition: none;
-  }
-  /* 帯をつかんで動かすので、ブラウザのスクロールや引っ張って更新を起こさない */
-  .sheet-peek {
-    touch-action: none;
+  .panel-open .side-controls {
+    visibility: hidden;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .app .sheet {
+  .app .panel {
     transition: none;
   }
 }
@@ -556,17 +547,15 @@ body {
 
 /* 横向き: 2視点を左右に並べ、操作パネルは右側 */
 @media (orientation: landscape) {
-  /*
-   * 横向き：操作パネルは右から出し入れするサイドパネル。
-   * 映像の右端は --sheet-visible-x（見えているパネルの幅）で決まり、パネルが止まった時点で JS が更新する。
-   */
+  /* 横向き：操作パネルは右に常に表示する */
   .app {
+    --panel-width: min(340px, 42vw);
     position: relative;
     display: block;
   }
   .stage {
     position: absolute;
-    inset: 0 var(--sheet-visible-x, 0) 0 0;
+    inset: 0 var(--panel-width) 0 0;
     grid-template-rows: 1fr;
     grid-template-columns: 1fr 1fr;
   }
@@ -575,37 +564,15 @@ body {
     top: 0;
     right: 0;
     bottom: 0;
-    width: min(340px, 42vw);
-    border-top: 0;
+    width: var(--panel-width);
     border-left: 1px solid var(--border);
-    overflow-y: auto;
-    transform: translateX(100%);
-    transition: transform 0.25s ease;
   }
-  .panel.open {
-    transform: none;
-  }
-  .sheet .sheet-body {
-    overflow: visible;
-  }
-  .sheet-peek {
-    cursor: default;
-  }
-  .sheet-handle {
+  /* 常に表示しているので閉じるボタンは出さない */
+  .panel-close {
     display: none;
-  }
-  /* 再生ボタンは映像の右下に出すので、パネルの中では出さない */
-  .sheet-bar .play-button {
-    display: none;
-  }
-  .sheet-bar {
-    padding-top: 12px;
   }
   .graph-body {
     height: 80px;
-  }
-  .side-controls {
-    display: flex;
   }
   /* 再生画面の右上（時刻と「一覧へ」）は幅があるので、右の映像（指揮者目線）の見出しの下に置く */
   .playback .stage-top {

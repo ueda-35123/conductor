@@ -11,7 +11,7 @@ import { magnitude, type Recording } from '../sensor/recording';
 import type { TimeSignature } from '../model/beatPatterns';
 import { figureOutline, recordedSource, StageView, type StageSource } from '../scene/views';
 import { createScaleSlider, createSegmented, createToggles } from '../ui/controls';
-import { BottomSheet } from '../ui/sheet';
+import { ControlPanel } from '../ui/panel';
 import { TimeSeriesGraph } from '../ui/timeSeriesGraph';
 
 const SPEEDS = [0.25, 0.5, 1];
@@ -268,18 +268,7 @@ export function initPlayback(onBack: () => void) {
     onBack();
   });
 
-  const sheet = new BottomSheet(
-    $('pb-sheet'),
-    $('pb-sheet-handle') as HTMLButtonElement,
-    $('pb-sheet-peek'),
-    $('pb-sheet-body'),
-    root,
-    (open) => {
-      if (open) graph.draw();
-    },
-    'conductor.playbackSheetOpen',
-  );
-  sheet.bindToggle($('pb-side-toggle'));
+  new ControlPanel($('pb-sheet'), $('pb-sheet-close'), root, () => graph.draw()).bindToggle($('pb-side-toggle'));
 
   // ---- 描画ループ（この画面を表示している間だけ） ----
   let last = performance.now();

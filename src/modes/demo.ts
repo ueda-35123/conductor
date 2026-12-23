@@ -12,7 +12,7 @@ import { demoSource, StageView } from '../scene/views';
 import type { Series } from '../model/periodicSignal';
 import { TimeSeriesGraph } from '../ui/timeSeriesGraph';
 import { createNumberSlider, createScaleSlider, createSegmented, createToggles } from '../ui/controls';
-import { BottomSheet } from '../ui/sheet';
+import { ControlPanel } from '../ui/panel';
 
 const MOTIONS: MotionName[] = ['heikin', 'softShakui', 'hardShakui', 'tataki'];
 
@@ -206,7 +206,7 @@ export function initDemoMode() {
   const playButton = document.createElement('button');
   playButton.type = 'button';
   playButton.className = 'play-button';
-  // 横向きのときの映像右下の再生ボタン
+  // 縦長のときの映像右下の再生ボタン
   const sidePlay = $('side-play');
   const updatePlayLabel = () => {
     playButton.textContent = state.playing ? '❚❚ 一時停止' : '▶ 再生';
@@ -221,19 +221,9 @@ export function initDemoMode() {
   updatePlayLabel();
   $('sheet-bar-actions').append(playButton);
 
-  // ---- 下から引き出す操作パネル ----
-  // 開閉で映像の大きさが変わる。グラフは開いたときの幅で描き直す
-  const sheet = new BottomSheet(
-    $('sheet'),
-    $('sheet-handle') as HTMLButtonElement,
-    $('sheet-peek'),
-    $('sheet-body'),
-    $('demo-mode'),
-    (open) => {
-      if (open) graph.draw();
-    },
-  );
-  sheet.bindToggle($('side-toggle'));
+  // ---- 操作パネル（縦長は映像に重ねて出し入れ、横向きは右に常に表示） ----
+  // グラフは見えるようになったときの幅で描き直す
+  new ControlPanel($('sheet'), $('sheet-close'), $('demo-mode'), () => graph.draw()).bindToggle($('side-toggle'));
 
   // ---- 描画ループ ----
   let last = performance.now();

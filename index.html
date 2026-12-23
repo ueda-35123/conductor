@@ -26,20 +26,16 @@
             <span class="beat-indicator" id="beat-indicator" aria-live="off"></span>
           </div>
           <div class="side-controls">
-            <button type="button" class="stage-button" id="side-play"></button>
             <button type="button" class="stage-button" id="side-toggle" aria-controls="sheet">操作</button>
+            <button type="button" class="stage-button" id="side-play"></button>
           </div>
         </section>
 
         <section class="panel sheet" id="sheet" aria-label="操作パネル">
-          <div class="sheet-peek" id="sheet-peek">
-            <button type="button" class="sheet-handle" id="sheet-handle" aria-controls="sheet-body">
-              <span class="sheet-grip" aria-hidden="true"></span>
-            </button>
-            <div class="sheet-bar">
-              <h1 id="motion-title"></h1>
-              <div class="sheet-bar-actions" id="sheet-bar-actions"></div>
-            </div>
+          <div class="sheet-bar">
+            <h1 id="motion-title"></h1>
+            <div class="sheet-bar-actions" id="sheet-bar-actions"></div>
+            <button type="button" class="stage-button panel-close" id="sheet-close">✕ 閉じる</button>
           </div>
           <div class="sheet-body" id="sheet-body">
             <p class="motion-desc" id="motion-desc"></p>
@@ -123,20 +119,16 @@
             <button type="button" class="stage-button" id="pb-back">一覧へ</button>
           </div>
           <div class="side-controls">
-            <button type="button" class="stage-button" id="pb-side-play"></button>
             <button type="button" class="stage-button" id="pb-side-toggle" aria-controls="pb-sheet">操作</button>
+            <button type="button" class="stage-button" id="pb-side-play"></button>
           </div>
         </section>
 
         <section class="panel sheet" id="pb-sheet" aria-label="再生の操作">
-          <div class="sheet-peek" id="pb-sheet-peek">
-            <button type="button" class="sheet-handle" id="pb-sheet-handle" aria-controls="pb-sheet-body">
-              <span class="sheet-grip" aria-hidden="true"></span>
-            </button>
-            <div class="sheet-bar">
-              <h1 id="pb-title"></h1>
-              <div class="sheet-bar-actions" id="pb-bar-actions"></div>
-            </div>
+          <div class="sheet-bar">
+            <h1 id="pb-title"></h1>
+            <div class="sheet-bar-actions" id="pb-bar-actions"></div>
+            <button type="button" class="stage-button panel-close" id="pb-sheet-close">✕ 閉じる</button>
           </div>
           <div class="sheet-body" id="pb-sheet-body">
             <p class="motion-desc" id="pb-desc"></p>
