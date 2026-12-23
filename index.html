@@ -35,18 +35,18 @@
             <span class="beat-indicator" id="beat-indicator" aria-live="off"></span>
           </div>
           <div class="side-controls">
-            <button type="button" class="stage-button" id="side-toggle" aria-controls="sheet">操作</button>
+            <button type="button" class="stage-button" id="side-toggle" aria-controls="panel">操作</button>
             <button type="button" class="stage-button" id="side-play"></button>
           </div>
         </section>
 
-        <section class="panel sheet" id="sheet" aria-label="操作パネル">
-          <div class="sheet-bar">
+        <section class="panel" id="panel" aria-label="操作パネル">
+          <div class="panel-bar">
             <h1 id="motion-title"></h1>
-            <div class="sheet-bar-actions" id="sheet-bar-actions"></div>
-            <button type="button" class="stage-button panel-close" id="sheet-close">✕ 閉じる</button>
+            <div class="panel-actions" id="panel-actions"></div>
+            <button type="button" class="stage-button panel-close" id="panel-close">✕ 閉じる</button>
           </div>
-          <div class="sheet-body" id="sheet-body">
+          <div class="panel-body" id="panel-body">
             <p class="motion-desc" id="motion-desc"></p>
             <!-- グラフは初期状態で隠し、「グラフ」で表示する -->
             <div class="graph" id="graph-section" hidden>
@@ -118,7 +118,7 @@
         </section>
       </main>
 
-      <!-- 記録の再生（計測タブの中の画面。お手本と同じ映像とシートの作り） -->
+      <!-- 記録の再生（計測タブの中の画面。お手本と同じ映像と操作パネルの作り） -->
       <main class="app playback" id="playback-mode" aria-label="記録の再生" hidden>
         <section class="stage" id="pb-stage" aria-label="3D 表示">
           <!-- 正面を先（縦向きは上、横向きは左）に置く。縦向きで操作画面を重ねると、下の指揮者目線が隠れる -->
@@ -134,18 +134,18 @@
             <button type="button" class="stage-button" id="pb-back">一覧へ</button>
           </div>
           <div class="side-controls">
-            <button type="button" class="stage-button" id="pb-side-toggle" aria-controls="pb-sheet">操作</button>
+            <button type="button" class="stage-button" id="pb-side-toggle" aria-controls="pb-panel">操作</button>
             <button type="button" class="stage-button" id="pb-side-play"></button>
           </div>
         </section>
 
-        <section class="panel sheet" id="pb-sheet" aria-label="再生の操作">
-          <div class="sheet-bar">
+        <section class="panel" id="pb-panel" aria-label="再生の操作">
+          <div class="panel-bar">
             <h1 id="pb-title"></h1>
-            <div class="sheet-bar-actions" id="pb-bar-actions"></div>
-            <button type="button" class="stage-button panel-close" id="pb-sheet-close">✕ 閉じる</button>
+            <div class="panel-actions" id="pb-panel-actions"></div>
+            <button type="button" class="stage-button panel-close" id="pb-panel-close">✕ 閉じる</button>
           </div>
-          <div class="sheet-body" id="pb-sheet-body">
+          <div class="panel-body" id="pb-panel-body">
             <p class="motion-desc" id="pb-desc"></p>
             <div class="graph" id="pb-graph-section" hidden>
               <div class="graph-head">

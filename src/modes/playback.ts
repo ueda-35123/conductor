@@ -232,7 +232,7 @@ export function initPlayback(onBack: () => void) {
     );
   }
 
-  const playButtons = createPlayButtons($('pb-bar-actions'), $('pb-side-play'), () => {
+  const playButtons = createPlayButtons($('pb-panel-actions'), $('pb-side-play'), () => {
     // 終わりまで再生したあとは、始めから
     if (!state.playing && state.time >= state.duration) state.time = 0;
     state.playing = !state.playing;
@@ -245,7 +245,7 @@ export function initPlayback(onBack: () => void) {
     onBack();
   });
 
-  new ControlPanel($('pb-sheet'), $('pb-sheet-close'), root, () => graph.draw()).bindToggle($('pb-side-toggle'));
+  new ControlPanel($('pb-panel'), $('pb-panel-close'), root, () => graph.draw()).bindToggle($('pb-side-toggle'));
 
   // ---- 描画ループ（この画面を表示している間だけ） ----
   const loop = createFrameLoop((dt) => {

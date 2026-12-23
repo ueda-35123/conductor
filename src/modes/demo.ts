@@ -203,7 +203,7 @@ export function initDemoMode() {
     },
   );
 
-  const playButtons = createPlayButtons($('sheet-bar-actions'), $('side-play'), () => {
+  const playButtons = createPlayButtons($('panel-actions'), $('side-play'), () => {
     state.playing = !state.playing;
     playButtons.show(state.playing);
   });
@@ -211,7 +211,7 @@ export function initDemoMode() {
 
   // ---- 操作パネル（縦長は映像に重ねて出し入れ、横向きは右に常に表示） ----
   // グラフは見えるようになったときの幅で描き直す
-  new ControlPanel($('sheet'), $('sheet-close'), $('demo-mode'), () => graph.draw()).bindToggle($('side-toggle'));
+  new ControlPanel($('panel'), $('panel-close'), $('demo-mode'), () => graph.draw()).bindToggle($('side-toggle'));
 
   // ---- 描画ループ（この画面を表示している間だけ） ----
   const loop = createFrameLoop((dt) => {

@@ -182,7 +182,7 @@ body {
 }
 
 /* 上の帯：題名・再生ボタン・閉じるボタン */
-.sheet-bar {
+.panel-bar {
   flex: none;
   display: flex;
   align-items: center;
@@ -190,7 +190,7 @@ body {
   padding: 12px 12px 10px;
 }
 
-.sheet-bar h1 {
+.panel-bar h1 {
   flex: 1;
   font-size: 16px;
   margin: 0;
@@ -200,7 +200,7 @@ body {
   white-space: nowrap;
 }
 
-.sheet-bar .play-button {
+.panel-bar .play-button {
   flex: none;
   min-height: 40px;
   padding: 0 16px;
@@ -213,7 +213,7 @@ body {
 }
 
 /* パネルの中身（スクロールできる） */
-.sheet-body {
+.panel-body {
   display: flex;
   flex-direction: column;
   gap: 10px;
