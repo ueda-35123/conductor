@@ -15,11 +15,12 @@
 
       <main class="app" id="demo-mode" role="tabpanel" aria-labelledby="tab-demo">
         <section class="stage" id="stage" aria-label="3D 表示">
-          <div class="view-cell" id="view-conductor">
-            <span class="view-label">指揮者目線</span>
-          </div>
+          <!-- 正面を先（縦向きは上、横向きは左）に置く。縦向きで操作画面を重ねると、下の指揮者目線が隠れる -->
           <div class="view-cell" id="view-front">
             <span class="view-label">正面（奏者目線）</span>
+          </div>
+          <div class="view-cell" id="view-conductor">
+            <span class="view-label">指揮者目線</span>
           </div>
           <div class="stage-top">
             <span class="beat-indicator" id="beat-indicator" aria-live="off"></span>
@@ -109,11 +110,12 @@
       <!-- 記録の再生（計測タブの中の画面。お手本と同じ映像とシートの作り） -->
       <main class="app playback" id="playback-mode" aria-label="記録の再生" hidden>
         <section class="stage" id="pb-stage" aria-label="3D 表示">
-          <div class="view-cell" id="pb-view-conductor">
-            <span class="view-label">指揮者目線</span>
-          </div>
+          <!-- 正面を先（縦向きは上、横向きは左）に置く。縦向きで操作画面を重ねると、下の指揮者目線が隠れる -->
           <div class="view-cell" id="pb-view-front">
             <span class="view-label">正面（奏者目線）</span>
+          </div>
+          <div class="view-cell" id="pb-view-conductor">
+            <span class="view-label">指揮者目線</span>
           </div>
           <div class="stage-top">
             <span class="beat-indicator" id="pb-judge" aria-live="off"></span>
