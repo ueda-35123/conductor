@@ -116,6 +116,7 @@
             <span class="view-label">正面（奏者目線）</span>
           </div>
           <div class="stage-top">
+            <span class="beat-indicator" id="pb-judge" aria-live="off"></span>
             <span class="beat-indicator" id="pb-time" aria-live="off"></span>
             <button type="button" class="stage-button" id="pb-back">一覧へ</button>
           </div>
@@ -141,8 +142,10 @@
               <div class="graph-head">
                 <!-- スマホを握って測るので、お手本の「こぶしの加速度」と同じ量 -->
                 <div class="graph-title">こぶし（スマホ）の加速度の大きさ（m/s²）</div>
+                <div class="graph-legend" id="pb-legend"></div>
               </div>
               <div class="graph-body" id="pb-graph"></div>
+              <p class="graph-note">下の帯は拍ごとの判定（濃いほど硬い）</p>
             </div>
             <div class="controls" id="pb-controls"></div>
           </div>

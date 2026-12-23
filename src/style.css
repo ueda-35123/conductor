@@ -308,6 +308,34 @@ body {
   margin-bottom: 2px;
 }
 
+.graph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.graph-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+/* 凡例の線の見本（色は系列の色、文字は文字の色） */
+.graph-legend i {
+  width: 14px;
+  height: 2px;
+  border-radius: 1px;
+}
+
+.graph-note {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
 .graph-head .graph-title {
   margin-bottom: 0;
 }
