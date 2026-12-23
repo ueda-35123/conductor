@@ -8,7 +8,8 @@ import { MOTION_LABELS, nearestMotion, type MotionName } from '../model/hardness
 import { RecordedMotion } from '../model/recordedMotion';
 import { ConductingMotion } from '../model/trajectory';
 import { magnitude, type Recording } from '../sensor/recording';
-import { recordedSource, StageView } from '../scene/views';
+import type { TimeSignature } from '../model/beatPatterns';
+import { figureOutline, recordedSource, StageView, type StageSource } from '../scene/views';
 import { createSegmented, createToggles } from '../ui/controls';
 import { BottomSheet } from '../ui/sheet';
 import { TimeSeriesGraph } from '../ui/timeSeriesGraph';
@@ -22,6 +23,17 @@ const REFERENCE = { beats: 4, hardness: 1, tempo: 72 } as const;
 /** 「拍の近く」でグラフに映す拍の数 */
 const NEAR_BEATS = 4;
 const MOTION_ORDER: MotionName[] = ['heikin', 'softShakui', 'hardShakui', 'tataki'];
+/** 重ねるお手本の図形の拍子（0 = 重ねない）。次に開いたときも引き継ぐ */
+type FigureBeats = 0 | TimeSignature;
+const FIGURE_KEY = 'conductor.playbackFigure';
+function readFigureBeats(): FigureBeats {
+  try {
+    const v = Number(localStorage.getItem(FIGURE_KEY) ?? 4);
+    return v === 0 || v === 2 || v === 3 || v === 4 ? v : 4;
+  } catch {
+    return 4;
+  }
+}
 
 /** '#rrggbb' に不透明度を付ける */
 function withAlpha(hex: string, alpha: number): string {
@@ -56,6 +68,11 @@ export function initPlayback(onBack: () => void) {
   /** 重ねるお手本の運動（判定の中央値に最も近いもの） */
   let compareMotion: MotionName = 'heikin';
   let overlay: { time: Float64Array; value: Float64Array } | null = null;
+  /** 記録の動き（図形を差し替えるので、軌跡の表を作り直さないよう取っておく） */
+  let baseSource: StageSource | null = null;
+  /** 判定の中央値の硬さ（重ねる図形の硬さ） */
+  let typicalHardness = 0.5;
+  let figureBeats = readFigureBeats();
   let active = false;
 
   // ---- 操作 ----
@@ -108,6 +125,37 @@ export function initPlayback(onBack: () => void) {
       if (v === 'all') graph.setView(null);
     },
   );
+
+  // お手本の図形を 3D 映像に重ねる（拍子は記録から分からないので選んでもらう）
+  createSegmented(
+    row(),
+    'お手本の図形',
+    [
+      { value: 0 as FigureBeats, label: '図形なし' },
+      { value: 2 as FigureBeats, label: '2拍子' },
+      { value: 3 as FigureBeats, label: '3拍子' },
+      { value: 4 as FigureBeats, label: '4拍子' },
+    ],
+    figureBeats,
+    (v) => {
+      figureBeats = v;
+      try {
+        localStorage.setItem(FIGURE_KEY, String(v));
+      } catch {
+        // 保存できない環境では引き継がない
+      }
+      applyFigure();
+    },
+  );
+
+  /** 選んだ拍子のお手本の図形（判定の中央値の硬さ）を、記録の動きに重ねて映す */
+  function applyFigure() {
+    if (!baseSource) return;
+    const figure = figureBeats
+      ? figureOutline(new ConductingMotion({ beats: figureBeats, hardness: typicalHardness, tempo: 60 }))
+      : { outline: null, ictus: null };
+    stage.setSource({ ...baseSource, ...figure }, color, referenceSpeed);
+  }
 
   createToggles(row(), 'グラフの表示', [{ key: 'overlay', label: 'お手本を重ねる' }], { overlay: state.overlay }, (_, on) => {
     state.overlay = on;
@@ -215,18 +263,20 @@ export function initPlayback(onBack: () => void) {
       state.playing = false;
       updatePlayLabel();
       seek.max = String(state.duration);
-      stage.setSource(recordedSource(motion), color, referenceSpeed);
+      baseSource = recordedSource(motion);
 
       // 打点を見つけ、拍ごとに硬さを推定する
       const signals = recordingSignals(rec);
       const beats = analyzeBeats(signals);
       period = beats.period;
       judged = judgeBeats(signals.accel, signals.rate, beats.ictusTimes, period);
-      const typical = median(judged.map((j) => j.hardness));
+      const typical = judged.length ? median(judged.map((j) => j.hardness)) : 0.5;
+      typicalHardness = typical;
       compareMotion = nearestMotion(typical);
       overlay = judged.length
         ? overlayOnBeats(demoBeatTemplate(typical, 60 / period), beats.ictusTimes, period, signals.rate)
         : null;
+      applyFigure();
 
       $('pb-title').textContent = title;
       const notes: string[] = [];

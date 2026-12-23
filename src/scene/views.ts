@@ -91,6 +91,14 @@ export interface StageSource {
 }
 
 /**
+ * お手本の図形の点線と打点（棒の先の 3D 位置）。
+ * 腕の姿勢から求めた棒の先の実際の位置で描く（正面から見た形は図形と一致し、奥行きは腕の動きで変わる）
+ */
+export function figureOutline(motion: ConductingMotion): { outline: Vec3[]; ictus: Vec3[] } {
+  return { outline: motion.outline().map(tipOf), ictus: motion.ictusPositions().map(tipOf) };
+}
+
+/**
  * お手本の運動を舞台に映す形にする。
  * 棒の先の表の刻みは軌跡の点の間隔（1拍 ÷ 点の間の数）で、小節をちょうど割り切る。
  * 速さは前後の位置の差から求める（小節の終わりは始めにつながる）。
@@ -114,14 +122,11 @@ export function demoSource(motion: ConductingMotion): StageSource {
     tips: { step, positions, speeds },
     periodic: true,
     trailDuration: motion.beatDuration * TRAIL_BEATS,
-    // 図形・打点は、腕の姿勢から求めた棒の先の実際の位置で描く
-    // （正面から見た形は図形と一致し、奥行きは腕の動きで変わる）
-    outline: motion.outline().map(tipOf),
-    ictus: motion.ictusPositions().map(tipOf),
+    ...figureOutline(motion),
   };
 }
 
-/** 記録から作った腕の動きを舞台に映す形にする */
+/** 記録から作った腕の動きを舞台に映す形にする（図形の点線は、比べたいときに outline・ictus を差し替える） */
 export function recordedSource(motion: RecordedMotion): StageSource {
   return {
     poseAt: (t) => motion.poseAt(t),
