@@ -495,6 +495,15 @@ body {
   margin: 4px 0 0;
 }
 
+/* 操作できないとき（再生画面で図形も重ね表示も出していないとき） */
+.is-disabled .hardness {
+  opacity: 0.4;
+}
+
+.is-disabled .hardness-ticks button {
+  cursor: default;
+}
+
 /* 目盛りの名前。スライダーのつまみの中心（両端は半分ずつ内側）にそろえる */
 .hardness-ticks {
   position: relative;

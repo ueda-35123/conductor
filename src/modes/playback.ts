@@ -4,13 +4,13 @@
  */
 import { analyzeBeats, recordingSignals } from '../analysis/beats';
 import { demoBeatTemplate, judgeBeats, overlayOnBeats, type BeatJudgement } from '../analysis/classify';
-import { MOTION_LABELS, nearestMotion, type MotionName } from '../model/hardness';
+import { MOTION_LABELS, MOTION_POSITIONS, nearestMotion, type MotionName } from '../model/hardness';
 import { RecordedMotion } from '../model/recordedMotion';
 import { ConductingMotion } from '../model/trajectory';
 import { magnitude, type Recording } from '../sensor/recording';
 import type { TimeSignature } from '../model/beatPatterns';
 import { figureOutline, recordedSource, StageView, type StageSource } from '../scene/views';
-import { createSegmented, createToggles } from '../ui/controls';
+import { createScaleSlider, createSegmented, createToggles } from '../ui/controls';
 import { BottomSheet } from '../ui/sheet';
 import { TimeSeriesGraph } from '../ui/timeSeriesGraph';
 
@@ -23,6 +23,8 @@ const REFERENCE = { beats: 4, hardness: 1, tempo: 72 } as const;
 /** 「拍の近く」でグラフに映す拍の数 */
 const NEAR_BEATS = 4;
 const MOTION_ORDER: MotionName[] = ['heikin', 'softShakui', 'hardShakui', 'tataki'];
+/** 硬さのスライダーの細かさ（お手本の画面と同じ。目盛りの位置 1/3, 2/3 にぴったり止まる） */
+const HARDNESS_STEPS = 60;
 /** 重ねるお手本の図形の拍子（0 = 重ねない）。次に開いたときも引き継ぐ */
 type FigureBeats = 0 | TimeSignature;
 const FIGURE_KEY = 'conductor.playbackFigure';
@@ -70,8 +72,11 @@ export function initPlayback(onBack: () => void) {
   let overlay: { time: Float64Array; value: Float64Array } | null = null;
   /** 記録の動き（図形を差し替えるので、軌跡の表を作り直さないよう取っておく） */
   let baseSource: StageSource | null = null;
-  /** 判定の中央値の硬さ（重ねる図形の硬さ） */
-  let typicalHardness = 0.5;
+  /** 比べるお手本の硬さ（図形と重ねる波形）。記録を開いたときは判定の中央値 */
+  let compareHardness = 0.5;
+  /** 波形を重ねるための打点と標本化の頻度 */
+  let ictusTimes: number[] = [];
+  let signalRate = 100;
   let figureBeats = readFigureBeats();
   let active = false;
 
@@ -145,14 +150,63 @@ export function initPlayback(onBack: () => void) {
         // 保存できない環境では引き継がない
       }
       applyFigure();
+      updateHardnessEnabled();
     },
   );
 
-  /** 選んだ拍子のお手本の図形（判定の中央値の硬さ）を、記録の動きに重ねて映す */
+  // 比べるお手本の硬さ（図形とグラフの重ね表示の両方に使う）
+  const hardnessRow = row();
+  const hardnessSlider = createScaleSlider(
+    hardnessRow,
+    'お手本の硬さ',
+    HARDNESS_STEPS,
+    MOTION_ORDER.map((m) => ({ position: MOTION_POSITIONS[m], html: MOTION_LABELS[m].replace('しゃくい', '<br>しゃくい') })),
+    (h) => setCompareHardness(h),
+  );
+
+  /** 図形も重ね表示も出していないときは、硬さを操作できないようにする */
+  function updateHardnessEnabled() {
+    const enabled = figureBeats !== 0 || state.overlay;
+    hardnessRow.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, button').forEach((el) => (el.disabled = !enabled));
+    hardnessRow.classList.toggle('is-disabled', !enabled);
+  }
+
+  // スライダーを動かしている間は、描画1回につき1回だけ作り直す
+  let pendingHardness: number | null = null;
+  function setCompareHardness(h: number) {
+    if (pendingHardness === null) {
+      requestAnimationFrame(() => {
+        const v = pendingHardness!;
+        pendingHardness = null;
+        compareHardness = v;
+        compareMotion = nearestMotion(v);
+        rebuildOverlay();
+        applyFigure();
+        applyOverlay();
+      });
+    }
+    pendingHardness = h;
+    showHardness(h);
+  }
+
+  function showHardness(h: number) {
+    const name = nearestMotion(h);
+    const exact = Math.abs(MOTION_POSITIONS[name] - h) < 1e-6;
+    hardnessSlider.set(h, exact ? MOTION_LABELS[name] : `${MOTION_LABELS[name]}に近い運動`, MOTION_ORDER.indexOf(name));
+  }
+
+  /** 比べるお手本の1拍の波形を、見つけた打点に合わせて並べ直す */
+  function rebuildOverlay() {
+    overlay = ictusTimes.length
+      ? overlayOnBeats(demoBeatTemplate(compareHardness, 60 / period), ictusTimes, period, signalRate)
+      : null;
+  }
+
+  /** 選んだ拍子・硬さのお手本の図形を、記録の動きに重ねて映す */
   function applyFigure() {
     if (!baseSource) return;
     const figure = figureBeats
-      ? figureOutline(new ConductingMotion({ beats: figureBeats, hardness: typicalHardness, tempo: 60 }))
+      ? figureOutline(new ConductingMotion({ beats: figureBeats, hardness: compareHardness, tempo: 60 }))
       : { outline: null, ictus: null };
     stage.setSource({ ...baseSource, ...figure }, color, referenceSpeed);
   }
@@ -160,7 +214,9 @@ export function initPlayback(onBack: () => void) {
   createToggles(row(), 'グラフの表示', [{ key: 'overlay', label: 'お手本を重ねる' }], { overlay: state.overlay }, (_, on) => {
     state.overlay = on;
     applyOverlay();
+    updateHardnessEnabled();
   });
+  updateHardnessEnabled();
 
   /** 重ねるお手本と凡例を表示に反映する */
   function applyOverlay() {
@@ -270,12 +326,13 @@ export function initPlayback(onBack: () => void) {
       const beats = analyzeBeats(signals);
       period = beats.period;
       judged = judgeBeats(signals.accel, signals.rate, beats.ictusTimes, period);
-      const typical = judged.length ? median(judged.map((j) => j.hardness)) : 0.5;
-      typicalHardness = typical;
-      compareMotion = nearestMotion(typical);
-      overlay = judged.length
-        ? overlayOnBeats(demoBeatTemplate(typical, 60 / period), beats.ictusTimes, period, signals.rate)
-        : null;
+      // 比べるお手本の硬さは、開くたびに判定の中央値から始める
+      compareHardness = judged.length ? median(judged.map((j) => j.hardness)) : 0.5;
+      compareMotion = nearestMotion(compareHardness);
+      ictusTimes = judged.length ? beats.ictusTimes : [];
+      signalRate = signals.rate;
+      rebuildOverlay();
+      showHardness(compareHardness);
       applyFigure();
 
       $('pb-title').textContent = title;
