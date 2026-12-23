@@ -10,9 +10,10 @@ import type { ConductingMotion, Vec3 } from './trajectory';
 const FINE_DT = 0.002;
 /**
  * なめらかにする幅（ガウス関数の標準偏差、秒）。
- * モデルの打点は理想的な鋭い角なので、スマホのセンサーで測れる程度にならす。実機の記録と見比べて調整する。
+ * モデルの打点は理想的な鋭い角なので、スマホのセンサーで測れる程度にならす。
+ * iPhone で叩きを振った記録と、打点の山の鋭さ（山 ÷ 拍の平均）と大きさがそろう値（2026-12-23 確認）。
  */
-export const FIST_SMOOTHING_SEC = 0.015;
+export const FIST_SMOOTHING_SEC = 0.03;
 
 /** 1小節分のこぶしの加速度の大きさ（m/s²）。小節の終わりは始めにつながる */
 export function sampleFistAcceleration(
