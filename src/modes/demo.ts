@@ -13,6 +13,7 @@ import type { Series } from '../model/periodicSignal';
 import { TimeSeriesGraph } from '../ui/timeSeriesGraph';
 import { createNumberSlider, createScaleSlider, createSegmented, createToggles } from '../ui/controls';
 import { ControlPanel } from '../ui/panel';
+import { readFlag, writeFlag } from '../ui/prefs';
 
 const MOTIONS: MotionName[] = ['heikin', 'softShakui', 'hardShakui', 'tataki'];
 
@@ -24,6 +25,8 @@ const GRAPH_KINDS: Record<GraphKind, { label: string; title: string; unit: strin
 };
 /** スライダーの細かさ（目盛りの名前の位置 1/3, 2/3 にぴったり止まるよう 3 の倍数） */
 const HARDNESS_STEPS = 60;
+/** グラフを表示するか（初期は隠す。次に開いたときも引き継ぐ） */
+const GRAPH_KEY = 'conductor.demoGraph';
 
 declare global {
   interface Window {
@@ -181,16 +184,32 @@ export function initDemoMode() {
     },
   );
 
-  // 表示：軌跡と図形の点線を、それぞれオン・オフする
+  // 表示：軌跡と図形の点線、グラフを、それぞれオン・オフする
+  const graphSection = $('graph-section');
+  const showGraph = (on: boolean) => {
+    graphSection.hidden = !on;
+    // 見えるようになった幅で描き直す
+    if (on) graph.draw();
+  };
+  const graphOn = readFlag(GRAPH_KEY, false);
+  showGraph(graphOn);
   createToggles(
     row(),
     '表示',
     [
       { key: 'trail', label: '軌跡' },
       { key: 'outline', label: '図形の点線' },
+      { key: 'graph', label: 'グラフ' },
     ],
-    { trail: true, outline: true },
-    (key, on) => stage.setVisibility({ [key]: on }),
+    { trail: true, outline: true, graph: graphOn },
+    (key, on) => {
+      if (key === 'graph') {
+        writeFlag(GRAPH_KEY, on);
+        showGraph(on);
+      } else {
+        stage.setVisibility({ [key]: on });
+      }
+    },
   );
 
   createNumberSlider(

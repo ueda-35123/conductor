@@ -12,6 +12,7 @@ import type { TimeSignature } from '../model/beatPatterns';
 import { figureOutline, recordedSource, StageView, type StageSource } from '../scene/views';
 import { createScaleSlider, createSegmented, createToggles } from '../ui/controls';
 import { ControlPanel } from '../ui/panel';
+import { readFlag, writeFlag } from '../ui/prefs';
 import { TimeSeriesGraph } from '../ui/timeSeriesGraph';
 
 const SPEEDS = [0.25, 0.5, 1];
@@ -28,6 +29,8 @@ const HARDNESS_STEPS = 60;
 /** 重ねるお手本の図形の拍子（0 = 重ねない）。次に開いたときも引き継ぐ */
 type FigureBeats = 0 | TimeSignature;
 const FIGURE_KEY = 'conductor.playbackFigure';
+/** 加速度のグラフを表示するか（初期は隠す。次に開いたときも引き継ぐ） */
+const GRAPH_KEY = 'conductor.playbackGraph';
 function readFigureBeats(): FigureBeats {
   try {
     const v = Number(localStorage.getItem(FIGURE_KEY) ?? 4);
@@ -62,7 +65,15 @@ export function initPlayback(onBack: () => void) {
   const legend = $('pb-legend');
   const referenceSpeed = Math.max(...new ConductingMotion(REFERENCE).sampleSpeed().value);
 
-  const state = { time: 0, playing: false, speed: 1, duration: 0, graphRange: 'near' as 'near' | 'all', overlay: true };
+  const state = {
+    time: 0,
+    playing: false,
+    speed: 1,
+    duration: 0,
+    graph: false,
+    graphRange: 'near' as 'near' | 'all',
+    overlay: true,
+  };
   let motion: RecordedMotion | null = null;
   /** 打点と拍ごとの判定 */
   let period = 1;
@@ -117,8 +128,43 @@ export function initPlayback(onBack: () => void) {
     },
   );
 
+  // グラフとその設定（グラフの範囲、お手本を重ねる）は、「グラフ」をオンにしたときだけ出す
+  const graphSection = $('pb-graph-section');
+  const graphRow = row();
+  state.graph = readFlag(GRAPH_KEY, false);
+  createToggles(
+    graphRow,
+    'グラフの表示',
+    [
+      { key: 'graph', label: 'グラフ' },
+      { key: 'overlay', label: 'お手本を重ねる' },
+    ],
+    { graph: state.graph, overlay: state.overlay },
+    (key, on) => {
+      if (key === 'graph') {
+        state.graph = on;
+        writeFlag(GRAPH_KEY, on);
+        applyGraphVisibility();
+      } else {
+        state.overlay = on;
+        applyOverlay();
+      }
+      updateHardnessEnabled();
+    },
+  );
+  const overlayButton = graphRow.querySelectorAll('button')[1];
+  const rangeRow = row();
+
+  /** グラフの表示・非表示と、グラフにだけ関わる操作を合わせる */
+  function applyGraphVisibility() {
+    graphSection.hidden = !state.graph;
+    rangeRow.hidden = !state.graph;
+    overlayButton.disabled = !state.graph;
+    if (state.graph) graph.draw();
+  }
+
   createSegmented(
-    row(),
+    rangeRow,
     'グラフの範囲',
     [
       { value: 'near' as const, label: `再生位置の近く（${NEAR_BEATS}拍）` },
@@ -166,7 +212,7 @@ export function initPlayback(onBack: () => void) {
 
   /** 図形も重ね表示も出していないときは、硬さを操作できないようにする */
   function updateHardnessEnabled() {
-    const enabled = figureBeats !== 0 || state.overlay;
+    const enabled = figureBeats !== 0 || (state.graph && state.overlay);
     hardnessRow.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, button').forEach((el) => (el.disabled = !enabled));
     hardnessRow.classList.toggle('is-disabled', !enabled);
   }
@@ -211,11 +257,7 @@ export function initPlayback(onBack: () => void) {
     stage.setSource({ ...baseSource, ...figure }, color, referenceSpeed);
   }
 
-  createToggles(row(), 'グラフの表示', [{ key: 'overlay', label: 'お手本を重ねる' }], { overlay: state.overlay }, (_, on) => {
-    state.overlay = on;
-    applyOverlay();
-    updateHardnessEnabled();
-  });
+  applyGraphVisibility();
   updateHardnessEnabled();
 
   /** 重ねるお手本と凡例を表示に反映する */
@@ -287,11 +329,14 @@ export function initPlayback(onBack: () => void) {
     seek.value = String(state.time);
     stage.update(state.time);
     stage.render();
-    if (state.graphRange === 'near') {
-      const span = Math.max(NEAR_BEATS * period, 2);
-      graph.setView({ start: state.time - span / 2, duration: span });
+    // グラフを隠している間は描かない
+    if (state.graph) {
+      if (state.graphRange === 'near') {
+        const span = Math.max(NEAR_BEATS * period, 2);
+        graph.setView({ start: state.time - span / 2, duration: span });
+      }
+      graph.setCursor(state.time);
     }
-    graph.setCursor(state.time);
     timeLabel.textContent = `${state.time.toFixed(1)} / ${state.duration.toFixed(1)} 秒`;
     const j = judgementAt(state.time);
     judgeLabel.textContent = j ? MOTION_LABELS[j.motion] : '';

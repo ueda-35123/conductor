@@ -427,6 +427,12 @@ body {
   border-color: var(--motion-color);
 }
 
+/* 今は効かないボタン（再生画面で、グラフを隠しているときの「お手本を重ねる」など） */
+.segmented button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .slider {
   display: grid;
   gap: 2px;

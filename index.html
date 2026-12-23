@@ -39,7 +39,8 @@
           </div>
           <div class="sheet-body" id="sheet-body">
             <p class="motion-desc" id="motion-desc"></p>
-            <div class="graph">
+            <!-- グラフは初期状態で隠し、「グラフ」で表示する -->
+            <div class="graph" id="graph-section" hidden>
               <div class="graph-head">
                 <div class="graph-title" id="graph-title"></div>
                 <div class="graph-kind" id="graph-kind"></div>
@@ -132,7 +133,7 @@
           </div>
           <div class="sheet-body" id="pb-sheet-body">
             <p class="motion-desc" id="pb-desc"></p>
-            <div class="graph">
+            <div class="graph" id="pb-graph-section" hidden>
               <div class="graph-head">
                 <!-- スマホを握って測るので、お手本の「こぶしの加速度」と同じ量 -->
                 <div class="graph-title">こぶし（スマホ）の加速度の大きさ（m/s²）</div>
