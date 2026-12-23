@@ -8,6 +8,7 @@ import { MOTION_LABELS, MOTION_POSITIONS, nearestMotion, type MotionName } from 
 import { median } from '../math/signal';
 import { RecordedMotion } from '../model/recordedMotion';
 import { ConductingMotion } from '../model/trajectory';
+import { estimateOrientation } from '../sensor/orientation';
 import { magnitude, type Recording } from '../sensor/recording';
 import type { TimeSignature } from '../model/beatPatterns';
 import { figureOutline, recordedSource, StageView, type StageSource } from '../scene/views';
@@ -343,7 +344,9 @@ export function initPlayback(onBack: () => void) {
   return {
     /** 記録を開く。title は一覧に出している日時 */
     open(rec: Recording, title: string) {
-      motion = RecordedMotion.fromRecording(rec);
+      // スマホの向きは、3D の腕の動きと打点の検出の両方に使うので、1回だけ推定する
+      const track = estimateOrientation(rec.samples);
+      motion = RecordedMotion.fromRecording(rec, {}, track);
       state.duration = motion.duration;
       state.time = 0;
       state.playing = false;
@@ -352,7 +355,7 @@ export function initPlayback(onBack: () => void) {
       baseSource = recordedSource(motion);
 
       // 打点を見つけ、拍ごとに硬さを推定する
-      const signals = recordingSignals(rec);
+      const signals = recordingSignals(rec, undefined, track);
       const beats = analyzeBeats(signals);
       period = beats.period;
       judged = judgeBeats(signals.accel, signals.rate, beats.ictusTimes, period);

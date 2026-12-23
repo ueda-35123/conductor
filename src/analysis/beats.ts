@@ -8,7 +8,7 @@
  *   山が弱い拍も、前後の拍の間隔から補って取りこぼさない
  * - 振っていない所（始めの構えや終わり）には打点を置かない
  */
-import { estimateOrientation, batonDirection } from '../sensor/orientation';
+import { estimateOrientation, batonDirection, type OrientationTrack } from '../sensor/orientation';
 import { mean, resample, smooth, type SampledSignal } from '../math/signal';
 import { magnitude, STILL_LEAD_SEC, type Recording } from '../sensor/recording';
 
@@ -171,10 +171,14 @@ export interface MotionSignals {
   pitchVelocity: Float64Array;
 }
 
-export function recordingSignals(rec: Recording, rate = ANALYSIS_RATE): MotionSignals {
+/** 記録から解析用の信号を作る。向きを推定済みなら track に渡す（記録全体の計算を繰り返さないため） */
+export function recordingSignals(
+  rec: Recording,
+  rate = ANALYSIS_RATE,
+  track: OrientationTrack = estimateOrientation(rec.samples),
+): MotionSignals {
   const s = rec.samples;
   const time = s.map((x) => x.t);
-  const track = estimateOrientation(s);
   const [pitch, accel, angularSpeed] = resample(
     time,
     [

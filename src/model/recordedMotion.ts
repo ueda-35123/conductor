@@ -9,7 +9,7 @@
  * - 振り幅は向きから決まる分だけ（加速度からは補わない）
  */
 import * as THREE from 'three';
-import { estimateOrientation, batonDirection } from '../sensor/orientation';
+import { estimateOrientation, batonDirection, type OrientationTrack } from '../sensor/orientation';
 import { STILL_LEAD_SEC, type Recording } from '../sensor/recording';
 import { resample, smooth } from '../math/signal';
 import { BODY, poseFromGrip, solveArm, type ArmPose } from './arm';
@@ -144,9 +144,12 @@ export class RecordedMotion {
   /** 逆算できなかった（届かない向きだった）時刻の割合 */
   readonly unreachableRatio: number;
 
-  /** 記録したセンサーの値から作る */
-  static fromRecording(rec: Recording, opts: RecordedMotionOptions = {}): RecordedMotion {
-    const track = estimateOrientation(rec.samples);
+  /** 記録したセンサーの値から作る。向きを推定済みなら track に渡す（記録全体の計算を繰り返さないため） */
+  static fromRecording(
+    rec: Recording,
+    opts: RecordedMotionOptions = {},
+    track: OrientationTrack = estimateOrientation(rec.samples),
+  ): RecordedMotion {
     const dirs = rec.samples.map((_, i) => batonDirection(track, i));
     return new RecordedMotion(track.time, dirs, opts);
   }
