@@ -10,14 +10,13 @@
  */
 import * as THREE from 'three';
 import { estimateOrientation, batonDirection } from '../sensor/orientation';
-import type { Recording } from '../sensor/recording';
+import { STILL_LEAD_SEC, type Recording } from '../sensor/recording';
+import { resample, smooth } from '../math/signal';
 import { BODY, poseFromGrip, solveArm, type ArmPose } from './arm';
 import { ConductingMotion, PLANE_ORIGIN, type Vec3 } from './trajectory';
 
 /** 腕の動きを求める間隔（Hz） */
 export const RECORDED_RATE = 100;
-/** 構えている時間とみなす、記録の始めの長さ（秒）。sensor/orientation.ts と同じ */
-const CALIBRATION_SEC = 0.3;
 /** スマホの向きの変化を前腕に移す倍率の既定値（実機の記録で、お手本と同じくらいの大きさになる値） */
 export const DEFAULT_GAIN = 0.65;
 /**
@@ -127,40 +126,13 @@ export function figureCenterAngles(): { yaw: number; pitch: number } {
   return figureCenterCache;
 }
 
-/** ガウス関数（標準偏差 sigma 個）で重みを付けた前後の平均（端では取れる範囲だけで平均する） */
-function gaussianAverage(values: number[], sigma: number): number[] {
-  const radius = Math.ceil(sigma * 3);
-  const kernel = Array.from({ length: radius * 2 + 1 }, (_, k) => Math.exp(-0.5 * ((k - radius) / sigma) ** 2));
-  return values.map((_, i) => {
-    let sum = 0;
-    let weight = 0;
-    for (let k = Math.max(-radius, -i); k <= Math.min(radius, values.length - 1 - i); k++) {
-      sum += values[i + k] * kernel[k + radius];
-      weight += kernel[k + radius];
-    }
-    return sum / weight;
-  });
-}
-
 /** 時刻順に並んだ向きを、等間隔の時刻に並べ直す（間は線形に補間して単位ベクトルに戻す） */
-function resample(time: ArrayLike<number>, dirs: Vec3[], rate: number) {
-  const t0 = time[0];
-  const duration = time[time.length - 1] - t0;
-  const n = Math.max(Math.floor(duration * rate) + 1, 1);
-  const out: Vec3[] = [];
-  let j = 0;
-  for (let i = 0; i < n; i++) {
-    const t = t0 + i / rate;
-    while (j < time.length - 2 && time[j + 1] < t) j++;
-    const span = time[j + 1] - time[j];
-    const u = span > 0 ? Math.min(Math.max((t - time[j]) / span, 0), 1) : 0;
-    const a = dirs[j];
-    const b = dirs[Math.min(j + 1, dirs.length - 1)];
-    const v: Vec3 = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
-    const len = Math.hypot(v[0], v[1], v[2]) || 1;
-    out.push([v[0] / len, v[1] / len, v[2] / len]);
-  }
-  return { duration: (n - 1) / rate, dirs: out };
+function resampleDirections(time: ArrayLike<number>, dirs: Vec3[], rate: number): Vec3[] {
+  const [x, y, z] = resample(time, [0, 1, 2].map((k) => dirs.map((d) => d[k])), rate);
+  return Array.from(x, (_, i) => {
+    const len = Math.hypot(x[i], y[i], z[i]) || 1;
+    return [x[i] / len, y[i] / len, z[i] / len] as Vec3;
+  });
 }
 
 export class RecordedMotion {
@@ -174,7 +146,7 @@ export class RecordedMotion {
 
   /** 記録したセンサーの値から作る */
   static fromRecording(rec: Recording, opts: RecordedMotionOptions = {}): RecordedMotion {
-    const track = estimateOrientation(rec.samples, { calibrationSec: CALIBRATION_SEC });
+    const track = estimateOrientation(rec.samples);
     const dirs = rec.samples.map((_, i) => batonDirection(track, i));
     return new RecordedMotion(track.time, dirs, opts);
   }
@@ -186,11 +158,11 @@ export class RecordedMotion {
   constructor(time: ArrayLike<number>, dirs: Vec3[], opts: RecordedMotionOptions = {}) {
     const gain = opts.gain ?? DEFAULT_GAIN;
     const centering = opts.centeringSec ?? DEFAULT_CENTERING_SEC;
-    const { duration, dirs: uniform } = resample(time, dirs, RECORDED_RATE);
-    this.duration = duration;
+    const uniform = resampleDirections(time, dirs, RECORDED_RATE);
+    this.duration = (uniform.length - 1) / RECORDED_RATE;
 
     // 構えていた向き（始めの平均）を、お手本の基本位置の指揮棒の向きに合わせる
-    const nCal = Math.max(1, Math.min(uniform.length, Math.round(CALIBRATION_SEC * RECORDED_RATE)));
+    const nCal = Math.max(1, Math.min(uniform.length, Math.round(STILL_LEAD_SEC * RECORDED_RATE)));
     const mean: Vec3 = [0, 0, 0];
     for (let i = 0; i < nCal; i++) for (let k = 0; k < 3; k++) mean[k] += uniform[i][k];
     const start = directionAngles(mean);
@@ -208,8 +180,8 @@ export class RecordedMotion {
     });
     if (centering > 0) {
       const sigma = centering * RECORDED_RATE;
-      const yawCenter = gaussianAverage(yaws, sigma);
-      const pitchCenter = gaussianAverage(pitches, sigma);
+      const yawCenter = smooth(yaws, sigma);
+      const pitchCenter = smooth(pitches, sigma);
       yaws.forEach((_, i) => (yaws[i] -= yawCenter[i]));
       pitches.forEach((_, i) => (pitches[i] -= pitchCenter[i]));
     }

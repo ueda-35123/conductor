@@ -5,6 +5,7 @@
 import { analyzeBeats, recordingSignals } from '../analysis/beats';
 import { demoBeatTemplate, judgeBeats, overlayOnBeats, type BeatJudgement } from '../analysis/classify';
 import { MOTION_LABELS, MOTION_POSITIONS, nearestMotion, type MotionName } from '../model/hardness';
+import { median } from '../math/signal';
 import { RecordedMotion } from '../model/recordedMotion';
 import { ConductingMotion } from '../model/trajectory';
 import { magnitude, type Recording } from '../sensor/recording';
@@ -45,11 +46,6 @@ function withAlpha(hex: string, alpha: number): string {
   const v = parseInt(hex.replace('#', ''), 16);
   return `rgba(${(v >> 16) & 255}, ${(v >> 8) & 255}, ${v & 255}, ${alpha.toFixed(3)})`;
 }
-
-const median = (a: number[]) => {
-  const s = [...a].sort((x, y) => x - y);
-  return s.length ? s[Math.floor(s.length / 2)] : 0;
-};
 
 export function initPlayback(onBack: () => void) {
   const $ = (id: string) => document.getElementById(id)!;

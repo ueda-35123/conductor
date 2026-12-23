@@ -9,49 +9,15 @@
  * - 振っていない所（始めの構えや終わり）には打点を置かない
  */
 import { estimateOrientation, batonDirection } from '../sensor/orientation';
-import { magnitude, type Recording } from '../sensor/recording';
+import { mean, resample, smooth, type SampledSignal } from '../math/signal';
+import { magnitude, STILL_LEAD_SEC, type Recording } from '../sensor/recording';
 
 /** 解析に使う信号の周波数（Hz） */
 export const ANALYSIS_RATE = 100;
-/** 記録の始めの、構えて止まっている時間（秒）。sensor/orientation.ts と同じ */
-const STILL_SEC = 0.3;
 
 /** 扱うテンポの範囲（1拍の長さ、秒）。♩=208〜40 */
 export const MIN_BEAT_SEC = 60 / 208;
 export const MAX_BEAT_SEC = 60 / 40;
-
-export interface Series {
-  /** サンプリング周波数（Hz） */
-  rate: number;
-  value: Float64Array;
-}
-
-const mean = (a: ArrayLike<number>) => {
-  let s = 0;
-  for (let i = 0; i < a.length; i++) s += a[i];
-  return a.length ? s / a.length : 0;
-};
-
-/** ガウス関数でならす（標準偏差 sigma 個。端では取れる範囲だけで平均する） */
-export function smooth(a: ArrayLike<number>, sigma: number): Float64Array {
-  const out = new Float64Array(a.length);
-  if (sigma <= 0) {
-    out.set(Array.from(a));
-    return out;
-  }
-  const radius = Math.ceil(sigma * 3);
-  const kernel = Array.from({ length: radius * 2 + 1 }, (_, k) => Math.exp(-0.5 * ((k - radius) / sigma) ** 2));
-  for (let i = 0; i < a.length; i++) {
-    let s = 0;
-    let w = 0;
-    for (let k = Math.max(-radius, -i); k <= Math.min(radius, a.length - 1 - i); k++) {
-      s += a[i + k] * kernel[k + radius];
-      w += kernel[k + radius];
-    }
-    out[i] = s / w;
-  }
-  return out;
-}
 
 /** 自己相関（平均を引いて、ずれ 0 で 1 になるようにしたもの）。lags はずれの数（サンプル） */
 function autocorrelation(a: ArrayLike<number>, maxLag: number): Float64Array {
@@ -74,7 +40,7 @@ function autocorrelation(a: ArrayLike<number>, maxLag: number): Float64Array {
  * 1拍の長さ（秒）を求める。signals は同じ周波数・同じ長さの信号（加速度の大きさなど）。
  * それぞれの自己相関を足し、扱う範囲の中で最も高い山（極大）の間隔を選ぶ。山の位置は放物線で補間する
  */
-export function estimateBeatPeriod(signals: Series[], range: [number, number] = [MIN_BEAT_SEC, MAX_BEAT_SEC]): number {
+export function estimateBeatPeriod(signals: SampledSignal[], range: [number, number] = [MIN_BEAT_SEC, MAX_BEAT_SEC]): number {
   const rate = signals[0].rate;
   const minLag = Math.max(1, Math.floor(range[0] * rate));
   const maxLag = Math.ceil(range[1] * rate);
@@ -116,13 +82,13 @@ export function estimateBeatPeriod(signals: Series[], range: [number, number] = 
  * 振っている区間 [始め, 終わり]（サンプルの番号）。
  * 加速度の大きさを1拍の長さでならし、記録の中の大きい方の値の 25% を超える所を「振っている」とする
  */
-export function activeRange(accel: Series, period: number): [number, number] {
+export function activeRange(accel: SampledSignal, period: number): [number, number] {
   const env = smooth(accel.value, (period * accel.rate) / 2);
   const sorted = Array.from(env).sort((a, b) => a - b);
   const high = sorted[Math.floor(sorted.length * 0.9)] ?? 0;
   const threshold = high * 0.25;
   // 始めの構えている時間は、振っていないものとする
-  let start = Math.min(Math.round(STILL_SEC * accel.rate), env.length - 1);
+  let start = Math.min(Math.round(STILL_LEAD_SEC * accel.rate), env.length - 1);
   while (start < env.length && env[start] < threshold) start++;
   let end = env.length - 1;
   while (end > start && env[end] < threshold) end--;
@@ -135,7 +101,7 @@ const TIGHTNESS = 50;
 /**
  * 打点の時刻（秒）を求める。accel はこぶしの加速度の大きさ、period は1拍の長さ（秒）
  */
-export function detectIctus(accel: Series, period: number): number[] {
+export function detectIctus(accel: SampledSignal, period: number): number[] {
   const { rate } = accel;
   // 細かい揺れでぶれないよう、少しならしてから、平均が 1 になるよう大きさをそろえる
   const env = smooth(accel.value, 0.02 * rate);
@@ -205,39 +171,27 @@ export interface MotionSignals {
   pitchVelocity: Float64Array;
 }
 
-/** 時刻の並びが不規則な値を、等間隔の時刻に並べ直す（間は線形に補間する） */
-function resample(time: ArrayLike<number>, value: ArrayLike<number>, rate: number): Float64Array {
-  const t0 = time[0];
-  const n = Math.max(Math.floor((time[time.length - 1] - t0) * rate) + 1, 0);
-  const out = new Float64Array(n);
-  let j = 0;
-  for (let i = 0; i < n; i++) {
-    const t = t0 + i / rate;
-    while (j < time.length - 2 && time[j + 1] < t) j++;
-    const span = time[j + 1] - time[j];
-    const u = span > 0 ? Math.min(Math.max((t - time[j]) / span, 0), 1) : 0;
-    out[i] = value[j] + (value[Math.min(j + 1, value.length - 1)] - value[j]) * u;
-  }
-  return out;
-}
-
 export function recordingSignals(rec: Recording, rate = ANALYSIS_RATE): MotionSignals {
   const s = rec.samples;
   const time = s.map((x) => x.t);
   const track = estimateOrientation(s);
-  const pitch = resample(
+  const [pitch, accel, angularSpeed] = resample(
     time,
-    s.map((_, i) => {
-      const d = batonDirection(track, i);
-      return Math.asin(Math.min(Math.max(d[1], -1), 1));
-    }),
+    [
+      s.map((_, i) => {
+        const d = batonDirection(track, i);
+        return Math.asin(Math.min(Math.max(d[1], -1), 1));
+      }),
+      s.map((x) => magnitude(x.acc)),
+      s.map((x) => magnitude(x.rot)),
+    ],
     rate,
   );
   const pitchVelocity = Float64Array.from(pitch, (v, i) => (i > 0 ? (v - pitch[i - 1]) * rate : 0));
   return {
     rate,
-    accel: resample(time, s.map((x) => magnitude(x.acc)), rate),
-    angularSpeed: resample(time, s.map((x) => magnitude(x.rot)), rate),
+    accel,
+    angularSpeed,
     pitchVelocity,
   };
 }

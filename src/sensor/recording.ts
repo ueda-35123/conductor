@@ -24,6 +24,12 @@ export interface Recording {
   samples: SensorSample[];
 }
 
+/**
+ * 記録の始めに、構えて止まっている時間（秒）。計測では「一瞬止めてから振り始める」よう案内している。
+ * 向きの基準（重力の向きと前の向き）を決めるのに使い、打点の検出ではこの間に打点を置かない
+ */
+export const STILL_LEAD_SEC = 0.3;
+
 export const magnitude = (v: readonly [number, number, number]) => Math.hypot(v[0], v[1], v[2]);
 
 /**

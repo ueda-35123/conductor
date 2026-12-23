@@ -17,7 +17,7 @@
  *
  * 持ち方の前提：画面を上（顔の側）に向け、上端を指揮棒の先の向きにして下半分を握る。
  */
-import type { SensorSample } from './recording';
+import { STILL_LEAD_SEC, type SensorSample } from './recording';
 
 export type Vec3 = [number, number, number];
 /** クォータニオン [w, x, y, z]。スマホの座標から世界の座標への回転 */
@@ -174,7 +174,7 @@ function initialOrientation(up: Vec3): Quat {
 }
 
 export function estimateOrientation(samples: SensorSample[], opts: OrientationOptions = {}): OrientationTrack {
-  const calibrationSec = opts.calibrationSec ?? 0.3;
+  const calibrationSec = opts.calibrationSec ?? STILL_LEAD_SEC;
   const gain = opts.gravityGain ?? 1.5;
   const n = samples.length;
   const time = new Float64Array(n);

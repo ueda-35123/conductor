@@ -9,11 +9,11 @@ import {
   judgeBeats,
   modelSharpnessCurve,
 } from '../src/analysis/classify';
+import { median } from '../src/math/signal';
 import { sampleFistAcceleration } from '../src/model/fistMotion';
 import { ConductingMotion } from '../src/model/trajectory';
 
 const RATE = 100;
-const median = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
 
 /** お手本の運動の、こぶしの加速度（3小節分）と、真ん中の小節の打点の時刻 */
 function modelBeats(hardness: number, tempo: number) {

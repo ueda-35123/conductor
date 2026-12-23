@@ -14,7 +14,7 @@
 import { nearestMotion, type MotionName } from '../model/hardness';
 import { sampleFistAcceleration } from '../model/fistMotion';
 import { ConductingMotion } from '../model/trajectory';
-import { smooth } from './beats';
+import { median, smooth } from '../math/signal';
 
 /**
  * 実機の記録（iPhone、4拍子、2026-12-23）での打点の山の鋭さ（拍の中央値）と、そのときのテンポ。
@@ -52,11 +52,6 @@ export function beatSharpness(accel: ArrayLike<number>, rate: number, ictusTimes
     return n > 0 && sum > 0 ? peak / (sum / n) : 0;
   });
 }
-
-const median = (a: number[]) => {
-  const s = [...a].sort((x, y) => x - y);
-  return s.length ? s[Math.floor(s.length / 2)] : 0;
-};
 
 const curveCache = new Map<number, { hardness: number[]; sharpness: number[] }>();
 
