@@ -2,13 +2,12 @@
  * 記録の再生画面：記録から作った腕の動きを、お手本と同じ2視点の 3D で再生する。
  * 計測タブの中の画面で、一覧から開き、「一覧へ」で戻る。
  */
-import { analyzeBeats, recordingSignals } from '../analysis/beats';
-import { demoBeatTemplate, judgeBeats, overlayOnBeats, type BeatJudgement } from '../analysis/classify';
+import type { BeatJudgement } from '../analysis/classify';
+import { demoBeatTemplate, overlayOnBeats } from '../analysis/demoOverlay';
+import { analyzeRecording, judgementAt, judgementSummary } from '../analysis/recordingAnalysis';
 import { MOTION_LABELS, MOTION_POSITIONS, nearestMotion, type MotionName } from '../model/hardness';
-import { median } from '../math/signal';
 import { RecordedMotion } from '../model/recordedMotion';
 import { ConductingMotion } from '../model/trajectory';
-import { estimateOrientation } from '../sensor/orientation';
 import { magnitude, type Recording } from '../sensor/recording';
 import type { TimeSignature } from '../model/beatPatterns';
 import { figureOutline, recordedSource, StageView, type StageSource } from '../scene/views';
@@ -273,16 +272,6 @@ export function initPlayback(onBack: () => void) {
     );
   }
 
-  /** 時刻 t を含む拍の判定（打点を中心とした1拍の範囲） */
-  function judgementAt(t: number): BeatJudgement | null {
-    let found: BeatJudgement | null = null;
-    for (const j of judged) {
-      if (j.time - period / 2 <= t) found = j;
-      else break;
-    }
-    return found && t <= found.time + period / 2 ? found : null;
-  }
-
   const playButton = document.createElement('button');
   playButton.type = 'button';
   playButton.className = 'play-button';
@@ -335,7 +324,7 @@ export function initPlayback(onBack: () => void) {
       graph.setCursor(state.time);
     }
     timeLabel.textContent = `${state.time.toFixed(1)} / ${state.duration.toFixed(1)} 秒`;
-    const j = judgementAt(state.time);
+    const j = judgementAt(judged, period, state.time);
     judgeLabel.textContent = j ? MOTION_LABELS[j.motion] : '';
     judgeLabel.hidden = !j;
     requestAnimationFrame(frame);
@@ -344,9 +333,9 @@ export function initPlayback(onBack: () => void) {
   return {
     /** 記録を開く。title は一覧に出している日時 */
     open(rec: Recording, title: string) {
-      // スマホの向きは、3D の腕の動きと打点の検出の両方に使うので、1回だけ推定する
-      const track = estimateOrientation(rec.samples);
-      motion = RecordedMotion.fromRecording(rec, {}, track);
+      // 打点を見つけ、拍ごとに硬さを推定する。スマホの向きは 3D の腕の動きにも使う
+      const analysis = analyzeRecording(rec);
+      motion = RecordedMotion.fromRecording(rec, {}, analysis.track);
       state.duration = motion.duration;
       state.time = 0;
       state.playing = false;
@@ -354,30 +343,19 @@ export function initPlayback(onBack: () => void) {
       seek.max = String(state.duration);
       baseSource = recordedSource(motion);
 
-      // 打点を見つけ、拍ごとに硬さを推定する
-      const signals = recordingSignals(rec, undefined, track);
-      const beats = analyzeBeats(signals);
-      period = beats.period;
-      judged = judgeBeats(signals.accel, signals.rate, beats.ictusTimes, period);
+      period = analysis.period;
+      judged = analysis.beats;
       // 比べるお手本の硬さは、開くたびに判定の中央値から始める
-      compareHardness = judged.length ? median(judged.map((j) => j.hardness)) : 0.5;
+      compareHardness = analysis.typicalHardness;
       compareMotion = nearestMotion(compareHardness);
-      ictusTimes = judged.length ? beats.ictusTimes : [];
-      signalRate = signals.rate;
+      ictusTimes = judged.map((j) => j.time);
+      signalRate = analysis.signals.rate;
       rebuildOverlay();
       showHardness(compareHardness);
       applyFigure();
 
       $('pb-title').textContent = title;
-      const notes: string[] = [];
-      if (judged.length >= 2) {
-        const counts = MOTION_ORDER.map((m) => [m, judged.filter((j) => j.motion === m).length] as const).filter(([, n]) => n > 0);
-        notes.push(
-          `推定テンポ ♩=${Math.round(60 / period)}、${judged.length}拍。判定：${counts.map(([m, n]) => `${MOTION_LABELS[m]} ${n}拍`).join('、')}。`,
-        );
-      } else {
-        notes.push('打点を見つけられませんでした（振っている時間が短いか、動きが小さい可能性があります）。');
-      }
+      const notes = [judgementSummary(analysis)];
       notes.push(
         'スマホの向きから、お手本と同じ腕のモデルで動きを近似しています。動きの中心は、前後数秒の平均をお手本の図形の中心に合わせています（振り幅は向きから決まる分だけ）。',
       );
@@ -392,7 +370,7 @@ export function initPlayback(onBack: () => void) {
           time: rec.samples.map((s) => s.t - t0),
           value: rec.samples.map((s) => magnitude(s.acc)),
           duration: Math.max(state.duration, 1),
-          marks: beats.ictusTimes,
+          marks: ictusTimes,
         },
         color,
         `${title} の記録のこぶし（スマホ）の加速度の大きさ`,
