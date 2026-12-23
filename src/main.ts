@@ -24,3 +24,10 @@ function show(mode: Mode) {
 tabs.demo.addEventListener('click', () => show('demo'));
 tabs.measure.addEventListener('click', () => show('measure'));
 
+
+// オフラインで使えるようにする（公開版のみ。開発中はキャッシュで古い版が出ないように使わない）
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('Service Worker を登録できませんでした', e));
+  });
+}

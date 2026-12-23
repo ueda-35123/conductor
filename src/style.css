@@ -715,6 +715,13 @@ body {
   color: var(--text-secondary);
 }
 
+.recordings-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
 .recordings-list {
   list-style: none;
   margin: 0;
